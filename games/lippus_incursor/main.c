@@ -61,6 +61,11 @@
 #define PK_WRA 8
 #define PK_WMI 9
 
+#define BL_NONE 0
+#define BL_MED 1
+#define BL_SH 2
+#define BL_AMMO 3
+
 #define SFX_PULSE 1
 #define SFX_OC 2
 #define SFX_RAIL 3
@@ -97,6 +102,7 @@
 #define ST_SLOT 8
 #define ST_CRAWL 9
 #define ST_LANG 10
+#define ST_PAK 11
 
 #define SAVE_SLOTS 8
 
@@ -135,11 +141,11 @@ typedef struct {
 } Mine;
 
 typedef struct {
-    int x, y, hp, on;
+    int x, y, hp, loot, on;
 } Barrel;
 
 typedef struct {
-    int x, y, hx, hy, gx, gy, secret, on;
+    int x, y, hx, hy, gx, gy, vx, vy, secret, on;
 } Crate;
 
 typedef struct {
@@ -223,7 +229,19 @@ static const int DY[8] = {0, 1, 1, 1, 0, -1, -1, -1};
 #define INC_ZONE_MAX 64
 
 static int g_zones;
+static const char *g_campaign_src = INC_CAMPAIGN;
 static char g_zone_name[INC_ZONE_MAX][12];
+static char g_pak_name[13];
+static uint8_t g_pak_xx[100];
+static char g_pak_title[100][21];
+static int g_pak_n;
+#define STORY_MAX 64
+#define STORY_LEN 36
+static char g_story_it[STORY_MAX][STORY_LEN];
+static char g_story_en[STORY_MAX][STORY_LEN];
+static int g_story_it_n;
+static int g_story_en_n;
+static char g_line[96];
 static void campaign_init(void);
 
 static const char *zone_name(int index) {
@@ -1073,6 +1091,18 @@ static int grid_phase(int tx, int ty) {
     return (g_frame / 16 + tx + ty) & 3;
 }
 
+static int crate_covers(int tx, int ty) {
+    int i;
+    int x = tx * 16 + 8;
+    int y = ty * 16 + 8;
+    for (i = 0; i < MAX_CRATE; i++) {
+        if (g_crate[i].on && iabs(g_crate[i].x - x) < 8 && iabs(g_crate[i].y - y) < 8) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int flame_cell(int tx, int ty) {
     int i, k;
     for (i = 0; i < g_nvent; i++) {
@@ -1089,7 +1119,7 @@ static int flame_cell(int tx, int ty) {
             if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) {
                 break;
             }
-            if (solid_tid(g_tiles[cy][cx])) {
+            if (solid_tid(g_tiles[cy][cx]) || crate_covers(cx, cy)) {
                 blocked = 1;
             }
             if (blocked) {
@@ -1169,6 +1199,8 @@ static void wipe_actors(void) {
     }
     for (i = 0; i < MAX_CRATE; i++) {
         g_crate[i].on = 0;
+        g_crate[i].vx = 0;
+        g_crate[i].vy = 0;
     }
     for (i = 0; i < MAX_FX; i++) {
         g_fx[i].on = 0;
@@ -1217,15 +1249,67 @@ static void stamp_doors(void) {
 
 static void seed_trial_props(const Room *r);
 
+static char g_art[18][14][21];
+static uint8_t g_art_ok[18];
+static uint8_t g_art_i[8][8];
+#define ACT_MAX 24
+static uint8_t g_act_on[18];
+static uint8_t g_act_n[18];
+static uint8_t g_act_k[18][ACT_MAX];
+static uint8_t g_act_x[18][ACT_MAX];
+static uint8_t g_act_y[18][ACT_MAX];
+static uint8_t g_act_v[18][ACT_MAX];
+
+static void clear_room_art(void) {
+    int x, y;
+    for (y = 0; y < 8; y++) {
+        for (x = 0; x < 8; x++) {
+            g_art_i[x][y] = 255;
+        }
+    }
+    for (x = 0; x < 18; x++) {
+        g_art_ok[x] = 0;
+        g_act_on[x] = 0;
+        g_act_n[x] = 0;
+    }
+}
+
+static void put_art_line(int slot, int row, const char *s) {
+    int k = 0;
+    while (k < 20 && s[k] && s[k] != '\n' && s[k] != '\r') {
+        g_art[slot][row][k] = s[k];
+        k++;
+    }
+    while (k < 20) {
+        g_art[slot][row][k++] = '.';
+    }
+    g_art[slot][row][20] = 0;
+}
+
+static void place_barrel(int x, int y, int loot) {
+    if (g_nbar >= MAX_BAR) {
+        return;
+    }
+    g_bar[g_nbar].x = x;
+    g_bar[g_nbar].y = y;
+    g_bar[g_nbar].hp = 16;
+    g_bar[g_nbar].loot = loot;
+    g_bar[g_nbar].on = 1;
+    g_nbar++;
+}
+
 static void build_geometry(void) {
     const Room *r = &g_map[ri(g_rx, g_ry)];
     int ty, tx;
     int rails[2];
     int nrail = 0;
     wipe_actors();
-    for (ty = 0; ty < ROWS; ty++) {
-        for (tx = 0; tx < COLS; tx++) {
-            char ch = TMPL[r->tmpl][ty][tx];
+    {
+        int slot = g_art_i[g_rx][g_ry];
+        int authored = slot < 18 && g_art_ok[slot];
+        for (ty = 0; ty < ROWS; ty++) {
+            for (tx = 0; tx < COLS; tx++) {
+                char ch = authored ? g_art[slot][ty][tx] : TMPL[r->tmpl][ty][tx];
             int tid = TID_FLOOR_PLATE;
             if (ch == '#') {
                 tid = TID_WALL_HULL;
@@ -1285,17 +1369,20 @@ static void build_geometry(void) {
                 tid = TID_FLOOR_CAUTION;
             } else if (ch == '+') {
                 tid = TID_FLOOR_PAD;
-            } else if (ch == 'B') {
+            } else if (ch == 'B' || ch == 'H' || ch == 'E' || ch == 'M') {
+                int loot = BL_NONE;
                 tid = TID_FLOOR_PLATE;
-                if (g_nbar < MAX_BAR) {
-                    g_bar[g_nbar].x = tx * 16 + 8;
-                    g_bar[g_nbar].y = ty * 16 + 8;
-                    g_bar[g_nbar].hp = 16;
-                    g_bar[g_nbar].on = 1;
-                    g_nbar++;
+                if (ch == 'H') {
+                    loot = BL_MED;
+                } else if (ch == 'E') {
+                    loot = BL_SH;
+                } else if (ch == 'M') {
+                    loot = BL_AMMO;
                 }
+                place_barrel(tx * 16 + 8, ty * 16 + 8, loot);
             }
             g_tiles[ty][tx] = (uint8_t)tid;
+            }
         }
     }
     for (tx = 0; tx < nrail && g_ncrush < MAX_CRUSH; tx++) {
@@ -1404,6 +1491,10 @@ static int find_align(int tx[3], int ty[3], int ox[3], int oy[3]) {
 static void seed_trial_props(const Room *r) {
     int tx, ty, ax, ay, py;
     int goal_x[3], goal_y[3], off_x[3], off_y[3];
+    int slot = g_art_i[g_rx][g_ry];
+    if (slot < 18 && g_act_on[slot]) {
+        return;
+    }
     ax = -1;
     ay = -1;
     if (r->trick && !r->keyed && find_align(goal_x, goal_y, off_x, off_y)) {
@@ -1443,11 +1534,7 @@ static void seed_trial_props(const Room *r) {
     }
     if ((r->kind == K_START || (r->kind == K_COMBAT && r->dist <= 2)) && g_nbar == 0 &&
         take_prop_cell(&tx, &ty, ax, ay)) {
-        g_bar[g_nbar].x = tx * 16 + 8;
-        g_bar[g_nbar].y = ty * 16 + 8;
-        g_bar[g_nbar].hp = 16;
-        g_bar[g_nbar].on = 1;
-        g_nbar++;
+        place_barrel(tx * 16 + 8, ty * 16 + 8, BL_NONE);
     }
     if (r->trick || r->kind != K_COMBAT || r->dist != 1 || g_ncrush > 0) {
         return;
@@ -1511,6 +1598,56 @@ static int spawn_pick(int x, int y, int kind, int val) {
     return 0;
 }
 
+static void queue_boom(int x, int y, int dmg);
+
+static void burst_barrel(int i) {
+    int x, y, loot;
+    if (i < 0 || i >= MAX_BAR || !g_bar[i].on) {
+        return;
+    }
+    x = g_bar[i].x;
+    y = g_bar[i].y;
+    loot = g_bar[i].loot;
+    g_bar[i].on = 0;
+    if (loot == BL_MED) {
+        spawn_pick(x, y, PK_MED, 35);
+    } else if (loot == BL_SH) {
+        spawn_pick(x, y, PK_SH, 25);
+    } else if (loot == BL_AMMO) {
+        spawn_pick(x, y, PK_FUS, 12);
+    }
+    queue_boom(x, y, 36);
+}
+
+/* Tre casse messe a mano puntano alle prime tre pedane.
+   Senza tre pedane la meta non è la casella di partenza. */
+static void bind_crate_pads(void) {
+    int pads_x[3], pads_y[3];
+    int n = 0;
+    int ty, tx, i;
+    if (g_ncrate < 3) {
+        return;
+    }
+    for (ty = 0; ty < ROWS && n < 3; ty++) {
+        for (tx = 0; tx < COLS && n < 3; tx++) {
+            if (g_tiles[ty][tx] == TID_FLOOR_PAD) {
+                pads_x[n] = tx * 16 + 8;
+                pads_y[n] = ty * 16 + 8;
+                n++;
+            }
+        }
+    }
+    for (i = 0; i < 3; i++) {
+        if (n >= 3) {
+            g_crate[i].gx = pads_x[i];
+            g_crate[i].gy = pads_y[i];
+        } else {
+            g_crate[i].gx = -100;
+            g_crate[i].gy = -100;
+        }
+    }
+}
+
 static void spawn_enemy(int kind, int x, int y) {
     int i;
     Enemy *e = 0;
@@ -1545,8 +1682,6 @@ static void spawn_enemy(int kind, int x, int y) {
         e->hp = scaled_hp(120);
     } else {
         e->hp = 220 + g_deck * 15;
-        e->x = 160;
-        e->y = 104;
     }
     e->maxhp = e->hp;
 }
@@ -1602,9 +1737,107 @@ static void spawn_population(void) {
     int sig = tier == 0 ? PK_WSC : (tier == 1 ? PK_WRA : PK_WMI);
     int bit = tier == 0 ? 2 : (tier == 1 ? 4 : 8);
     int mines;
+    int slot = g_art_i[g_rx][g_ry];
     g_rng = g_seed ^ ((uint32_t)g_rx << 16) ^ ((uint32_t)g_ry * 0x45D9F3Bu);
     if (!g_rng) {
         g_rng = 1;
+    }
+    if (slot < 18 && g_act_on[slot]) {
+        int i;
+        int enemies = 0;
+        int picks = 0;
+        if (!r->looted) {
+            for (i = 0; i < g_act_n[slot]; i++) {
+                int k = g_act_k[slot][i];
+                int ax = g_act_x[slot][i] * 16 + 8;
+                int ay = g_act_y[slot][i] * 16 + 8;
+                int val = g_act_v[slot][i];
+                if (k == 6 && g_nmine < MAX_MINE) {
+                    int m;
+                    for (m = 0; m < MAX_MINE; m++) {
+                        if (!g_mine[m].on) {
+                            g_mine[m].x = ax;
+                            g_mine[m].y = ay;
+                            g_mine[m].fuse = -1;
+                            g_mine[m].on = 1;
+                            g_nmine++;
+                            break;
+                        }
+                    }
+                } else if (k == 7 && g_ncrate < MAX_CRATE) {
+                    int c;
+                    for (c = 0; c < MAX_CRATE; c++) {
+                        if (!g_crate[c].on) {
+                            g_crate[c].x = ax;
+                            g_crate[c].y = ay;
+                            g_crate[c].hx = ax;
+                            g_crate[c].hy = ay;
+                            g_crate[c].gx = ax;
+                            g_crate[c].gy = ay;
+                            g_crate[c].secret = 0;
+                            g_crate[c].on = 1;
+                            g_ncrate++;
+                            break;
+                        }
+                    }
+                } else if (k >= 8 && picks < MAX_PICK) {
+                    int pk = PK_MED;
+                    if (k == 9) {
+                        pk = PK_SH;
+                    } else if (k == 10) {
+                        pk = PK_FUS;
+                    } else if (k == 11) {
+                        pk = PK_YEL;
+                    } else if (k == 12) {
+                        pk = PK_RED;
+                    } else if (k == 13) {
+                        pk = PK_KEY;
+                    } else if (k == 14) {
+                        pk = PK_DATA;
+                    } else if (k == 15) {
+                        pk = PK_WSC;
+                    } else if (k == 16) {
+                        pk = PK_WRA;
+                    } else if (k == 17) {
+                        pk = PK_WMI;
+                    }
+                    if (spawn_pick(ax, ay, pk, val)) {
+                        picks++;
+                    }
+                }
+            }
+            r->looted = 1;
+        }
+        if (!r->cleared) {
+            for (i = 0; i < g_act_n[slot] && enemies < MAX_EN; i++) {
+                int k = g_act_k[slot][i];
+                int ek = -1;
+                if (k == 1) {
+                    ek = EK_GRUNT;
+                } else if (k == 2) {
+                    ek = EK_DROID;
+                } else if (k == 3) {
+                    ek = EK_ELITE;
+                } else if (k == 4) {
+                    ek = EK_BRUTE;
+                } else if (k == 5) {
+                    ek = EK_BOSS;
+                }
+                if (ek >= 0) {
+                    spawn_enemy(ek, g_act_x[slot][i] * 16 + 8, g_act_y[slot][i] * 16 + 8);
+                    enemies++;
+                }
+            }
+            if (enemies == 0 || r->kind == K_START) {
+                r->cleared = 1;
+            }
+        }
+        if (r->kind == K_START) {
+            r->cleared = 1;
+            r->looted = 1;
+        }
+        bind_crate_pads();
+        return;
     }
     if (r->kind == K_START) {
         r->cleared = 1;
@@ -1944,16 +2177,6 @@ static void raise_zone(void) {
     }
 }
 
-static const char *next_line(const char *s) {
-    while (*s && *s != '\n') {
-        s++;
-    }
-    if (*s == '\n') {
-        s++;
-    }
-    return s;
-}
-
 static int line_exact(const char *s, const char *w) {
     while (*w) {
         if (*s++ != *w++) {
@@ -2029,19 +2252,198 @@ static int door_code(char c) {
     return D_NONE;
 }
 
-static const char *find_zone(int index) {
-    const char *s = INC_CAMPAIGN;
-    int n = 0;
-    while (*s) {
-        if (line_exact(s, "zone")) {
-            if (n == index) {
-                return next_line(s);
-            }
-            n++;
-        }
-        s = next_line(s);
+static void pak_filename(int xx, char *dst) {
+    dst[0] = 'l';
+    dst[1] = 'i';
+    dst[2] = 'm';
+    dst[3] = 'a';
+    dst[4] = 'p';
+    dst[5] = (char)('0' + xx / 10);
+    dst[6] = (char)('0' + xx % 10);
+    dst[7] = '.';
+    dst[8] = 't';
+    dst[9] = 'x';
+    dst[10] = 't';
+    dst[11] = 0;
+}
+
+static int file_chunk(const char *name, void *dst, int cap, unsigned offset) {
+    if (!lippus_api() || !lippus_api()->file_read) {
+        return -1;
     }
-    return 0;
+    return sys_file_read("INCURSOR", name, dst, cap, offset);
+}
+
+typedef struct {
+    const char *mem;
+    uint32_t offset;
+    int chunk_pos;
+    int chunk_len;
+    int use_file;
+    char chunk[256];
+} MapIn;
+
+static MapIn g_in;
+
+static void map_open(void) {
+    g_in.mem = 0;
+    g_in.offset = 0;
+    g_in.chunk_pos = 0;
+    g_in.chunk_len = 0;
+    g_in.use_file = g_pak_name[0] != 0;
+    if (!g_in.use_file) {
+        g_in.mem = g_campaign_src;
+    }
+}
+
+static int map_fetch(void) {
+    if (!g_in.use_file) {
+        unsigned char c;
+        if (!g_in.mem || !g_in.mem[g_in.offset]) {
+            return -1;
+        }
+        c = (unsigned char)g_in.mem[g_in.offset];
+        g_in.offset++;
+        return (int)c;
+    }
+    if (g_in.chunk_pos >= g_in.chunk_len) {
+        int n = file_chunk(g_pak_name, g_in.chunk, 256, g_in.offset);
+        if (n <= 0) {
+            return -1;
+        }
+        g_in.offset += (uint32_t)n;
+        g_in.chunk_len = n;
+        g_in.chunk_pos = 0;
+    }
+    return (unsigned char)g_in.chunk[g_in.chunk_pos++];
+}
+
+static int map_line(char *dst, int cap) {
+    int n = 0;
+    int any = 0;
+    for (;;) {
+        int c = map_fetch();
+        if (c < 0) {
+            dst[n] = 0;
+            return any;
+        }
+        any = 1;
+        if (c == '\r') {
+            continue;
+        }
+        if (c == '\n') {
+            dst[n] = 0;
+            return 1;
+        }
+        if (n < cap - 1) {
+            dst[n++] = (char)c;
+        }
+    }
+}
+
+static void push_story(int which, const char *s) {
+    char (*row)[STORY_LEN];
+    int *count;
+    int k = 0;
+    if (which == 2) {
+        row = g_story_en;
+        count = &g_story_en_n;
+    } else {
+        row = g_story_it;
+        count = &g_story_it_n;
+    }
+    if (*count >= STORY_MAX) {
+        return;
+    }
+    while (s[k] && s[k] != '\n' && s[k] != '\r' && k < STORY_LEN - 1) {
+        row[*count][k] = s[k];
+        k++;
+    }
+    row[*count][k] = 0;
+    (*count)++;
+}
+
+static void read_title_into(const char *file, char *dst) {
+    char buf[512];
+    int n;
+    int i = 0;
+    dst[0] = 0;
+    n = file_chunk(file, buf, 511, 0);
+    if (n <= 0) {
+        return;
+    }
+    while (i < n) {
+        int start = i;
+        char saved;
+        while (i < n && buf[i] != '\n' && buf[i] != '\r') {
+            i++;
+        }
+        saved = buf[i];
+        buf[i] = 0;
+        if (line_field(buf + start, "title")) {
+            const char *s = buf + start + 6;
+            int k = 0;
+            while (*s == ' ') {
+                s++;
+            }
+            while (*s && k < 20) {
+                dst[k++] = *s++;
+            }
+            dst[k] = 0;
+            return;
+        }
+        if (line_exact(buf + start, "zone")) {
+            return;
+        }
+        buf[i] = saved;
+        while (i < n && (buf[i] == '\n' || buf[i] == '\r')) {
+            i++;
+        }
+    }
+}
+
+static void scan_paks(void) {
+    int xx;
+    g_pak_n = 0;
+    g_pak_name[0] = 0;
+    if (!lippus_api() || !lippus_api()->file_read) {
+        return;
+    }
+    for (xx = 0; xx < 100; xx++) {
+        char name[13];
+        char probe;
+        int n;
+        pak_filename(xx, name);
+        n = file_chunk(name, &probe, 1, 0);
+        if (n <= 0) {
+            continue;
+        }
+        g_pak_xx[g_pak_n] = (uint8_t)xx;
+        read_title_into(name, g_pak_title[g_pak_n]);
+        if (!g_pak_title[g_pak_n][0]) {
+            g_pak_title[g_pak_n][0] = 'L';
+            g_pak_title[g_pak_n][1] = 'I';
+            g_pak_title[g_pak_n][2] = 'M';
+            g_pak_title[g_pak_n][3] = 'A';
+            g_pak_title[g_pak_n][4] = 'P';
+            g_pak_title[g_pak_n][5] = ' ';
+            g_pak_title[g_pak_n][6] = (char)('0' + xx / 10);
+            g_pak_title[g_pak_n][7] = (char)('0' + xx % 10);
+            g_pak_title[g_pak_n][8] = 0;
+        }
+        g_pak_n++;
+    }
+}
+
+static void use_pak(int slot) {
+    if (slot < 0 || slot >= g_pak_n) {
+        g_pak_name[0] = 0;
+        return;
+    }
+    pak_filename(g_pak_xx[slot], g_pak_name);
+    g_zones = 0;
+    g_story_it_n = 0;
+    g_story_en_n = 0;
 }
 
 static void copy_name(int index, const char *s) {
@@ -2053,41 +2455,79 @@ static void copy_name(int index, const char *s) {
     g_zone_name[index][k] = 0;
 }
 
+static void finish_zone_name(int n) {
+    if (!g_zone_name[n][0]) {
+        g_zone_name[n][0] = 'Z';
+        g_zone_name[n][1] = 0;
+    }
+}
+
 static void campaign_init(void) {
-    const char *s;
     int n = 0;
+    int in_zone = 0;
+    int story = 0;
     if (g_zones > 0) {
         return;
     }
-    s = INC_CAMPAIGN;
-    while (*s && n < INC_ZONE_MAX) {
-        if (line_exact(s, "zone")) {
-            const char *b = next_line(s);
-            g_zone_name[n][0] = 0;
-            while (*b && !line_exact(b, "end")) {
-                if (line_field(b, "name")) {
-                    copy_name(n, b);
-                }
-                if (line_exact(b, "zone")) {
+    g_story_it_n = 0;
+    g_story_en_n = 0;
+    map_open();
+    while (map_line(g_line, (int)sizeof g_line) && n < INC_ZONE_MAX) {
+        if (line_exact(g_line, "story it")) {
+            story = 1;
+            continue;
+        }
+        if (line_exact(g_line, "story en")) {
+            story = 2;
+            continue;
+        }
+        if (line_exact(g_line, "story end")) {
+            story = 0;
+            continue;
+        }
+        if (story && !line_exact(g_line, "zone")) {
+            push_story(story, g_line);
+            continue;
+        }
+        story = 0;
+        if (line_exact(g_line, "zone")) {
+            if (in_zone) {
+                finish_zone_name(n);
+                n++;
+                if (n >= INC_ZONE_MAX) {
                     break;
                 }
-                b = next_line(b);
             }
-            if (!g_zone_name[n][0]) {
-                g_zone_name[n][0] = 'Z';
-                g_zone_name[n][1] = 0;
-            }
-            n++;
+            in_zone = 1;
+            g_zone_name[n][0] = 0;
+            continue;
         }
-        s = next_line(s);
+        if (!in_zone) {
+            continue;
+        }
+        if (line_exact(g_line, "end")) {
+            finish_zone_name(n);
+            n++;
+            in_zone = 0;
+            continue;
+        }
+        if (line_field(g_line, "name")) {
+            copy_name(n, g_line);
+        }
+    }
+    if (in_zone && n < INC_ZONE_MAX) {
+        finish_zone_name(n);
+        n++;
     }
     g_zones = n > 0 ? n : 1;
 }
 
 static void load_zone(int index) {
-    const char *s;
     int i;
     int rooms = 0;
+    int seen = 0;
+    int in_block = 0;
+    int art_slot = -1;
     campaign_init();
     if (index < 0) {
         index = 0;
@@ -2099,6 +2539,7 @@ static void load_zone(int index) {
     g_seed = 1;
     g_start_x = 2;
     g_start_y = 5;
+    clear_room_art();
     for (i = 0; i < 64; i++) {
         int d;
         g_map[i].on = 0;
@@ -2114,17 +2555,125 @@ static void load_zone(int index) {
             g_map[i].door[d] = D_NONE;
         }
     }
-    s = find_zone(index);
-    while (s && *s && !line_exact(s, "end") && !line_exact(s, "zone")) {
-        if (line_field(s, "seed")) {
-            const char *p = s + 5;
+    map_open();
+    while (map_line(g_line, (int)sizeof g_line)) {
+        if (!in_block) {
+            if (line_exact(g_line, "zone")) {
+                if (seen == index) {
+                    in_block = 1;
+                }
+                seen++;
+            }
+            continue;
+        }
+        if (line_exact(g_line, "end") || line_exact(g_line, "zone")) {
+            break;
+        }
+        if (line_exact(g_line, "grid")) {
+            int row;
+            for (row = 0; row < 14; row++) {
+                if (!map_line(g_line, (int)sizeof g_line)) {
+                    break;
+                }
+                if (art_slot >= 0) {
+                    put_art_line(art_slot, row, g_line);
+                }
+            }
+            if (art_slot >= 0) {
+                g_art_ok[art_slot] = 1;
+            }
+            continue;
+        }
+        if (line_exact(g_line, "actors")) {
+            int closed = 0;
+            if (art_slot >= 0 && art_slot < 18) {
+                g_act_on[art_slot] = 1;
+                g_act_n[art_slot] = 0;
+            }
+            while (map_line(g_line, (int)sizeof g_line)) {
+                int kind = 0;
+                int i;
+                const char *p = g_line;
+                static const char *const name[] = {
+                    "grunt", "droid", "elite", "brute", "boss", "mine", "crate",
+                    "med", "shield", "fusion", "yellow", "red", "key", "data",
+                    "scatter", "rail", "minigun"
+                };
+                if (line_exact(g_line, "endactors")) {
+                    break;
+                }
+                if (line_exact(g_line, "end") || line_exact(g_line, "zone")) {
+                    closed = 1;
+                    break;
+                }
+                if (art_slot < 0 || art_slot >= 18 || g_act_n[art_slot] >= ACT_MAX) {
+                    continue;
+                }
+                for (i = 0; i < 17; i++) {
+                    const char *w = name[i];
+                    p = g_line;
+                    while (*w && *p == *w) {
+                        p++;
+                        w++;
+                    }
+                    if (*w == 0 && (*p == ' ' || *p == 0)) {
+                        kind = i + 1;
+                        break;
+                    }
+                }
+                if (kind) {
+                    int n;
+                    int x = read_num(&p);
+                    int y = read_num(&p);
+                    int val = 0;
+                    int has = 0;
+                    static const uint8_t defv[] = {
+                        0, 0, 0, 0, 0, 0, 0,
+                        35, 25, 12, 16, 1, 1, 1, 1, 1, 1
+                    };
+                    while (*p == ' ') {
+                        p++;
+                    }
+                    if (*p >= '0' && *p <= '9') {
+                        val = read_num(&p);
+                        has = 1;
+                    }
+                    if (!has) {
+                        val = defv[kind - 1];
+                    }
+                    if (x < 0) {
+                        x = 0;
+                    }
+                    if (x > 19) {
+                        x = 19;
+                    }
+                    if (y < 0) {
+                        y = 0;
+                    }
+                    if (y > 13) {
+                        y = 13;
+                    }
+                    n = g_act_n[art_slot]++;
+                    g_act_k[art_slot][n] = (uint8_t)kind;
+                    g_act_x[art_slot][n] = (uint8_t)x;
+                    g_act_y[art_slot][n] = (uint8_t)y;
+                    g_act_v[art_slot][n] = (uint8_t)val;
+                }
+            }
+            if (closed) {
+                break;
+            }
+            continue;
+        }
+        if (line_field(g_line, "seed")) {
+            const char *p = g_line + 5;
             g_seed = read_u32(&p);
-        } else if (line_field(s, "start")) {
-            const char *p = s + 6;
+        } else if (line_field(g_line, "start")) {
+            const char *p = g_line + 6;
             g_start_x = read_num(&p);
             g_start_y = read_num(&p);
-        } else if (line_field(s, "room") && rooms < 18) {
-            const char *p = s + 5;
+        } else if (line_field(g_line, "room") && rooms < 18) {
+            const char *p = g_line + 5;
             int x = read_num(&p);
             int y = read_num(&p);
             int kind, tmpl, dist, d;
@@ -2150,10 +2699,11 @@ static void load_zone(int index) {
                 for (d = 0; d < 4 && p[d] && p[d] != '\n' && p[d] != '\r'; d++) {
                     r->door[d] = (uint8_t)door_code(p[d]);
                 }
+                g_art_i[x][y] = (uint8_t)rooms;
+                art_slot = rooms;
                 rooms++;
             }
         }
-        s = next_line(s);
     }
     g_rng = g_seed ? g_seed : 1;
     if (!inside(g_start_x, g_start_y)) {
@@ -2163,6 +2713,22 @@ static void load_zone(int index) {
     g_map[ri(g_start_x, g_start_y)].visited = 1;
     g_map[ri(g_start_x, g_start_y)].cleared = 1;
     g_map[ri(g_start_x, g_start_y)].looted = 1;
+    if (inside(g_start_x, g_start_y)) {
+        int slot = g_art_i[g_start_x][g_start_y];
+        if (slot < 18 && g_act_on[slot]) {
+            int n;
+            int foe = 0;
+            g_map[ri(g_start_x, g_start_y)].looted = 0;
+            for (n = 0; n < g_act_n[slot]; n++) {
+                if (g_act_k[slot][n] >= 1 && g_act_k[slot][n] <= 5) {
+                    foe = 1;
+                }
+            }
+            if (foe) {
+                g_map[ri(g_start_x, g_start_y)].cleared = 0;
+            }
+        }
+    }
     raise_zone();
 }
 
@@ -2346,8 +2912,7 @@ static void apply_boom(int x, int y, int dmg) {
             continue;
         }
         if (iabs(g_bar[i].x - x) < rad && iabs(g_bar[i].y - y) < rad) {
-            g_bar[i].on = 0;
-            queue_boom(g_bar[i].x, g_bar[i].y, 36);
+            burst_barrel(i);
         }
     }
     for (i = 0; i < MAX_MINE; i++) {
@@ -2643,8 +3208,7 @@ static void fire_weapon(void) {
                 if (g_bar[b].on && iabs(g_bar[b].x - x) < 8 && iabs(g_bar[b].y - y) < 8) {
                     g_bar[b].hp -= 42;
                     if (g_bar[b].hp <= 0) {
-                        g_bar[b].on = 0;
-                        queue_boom(g_bar[b].x, g_bar[b].y, 36);
+                        burst_barrel(b);
                     }
                 }
             }
@@ -3108,8 +3672,7 @@ static void sim_shots(void) {
                     if (g_bar[e].on && iabs(g_bar[e].x - s->x) < 8 && iabs(g_bar[e].y - s->y) < 8) {
                         g_bar[e].hp -= s->dmg;
                         if (g_bar[e].hp <= 0) {
-                            g_bar[e].on = 0;
-                            queue_boom(g_bar[e].x, g_bar[e].y, 36);
+                            burst_barrel(e);
                         }
                         hit = 1;
                         break;
@@ -3171,6 +3734,24 @@ static void sim_crush(void) {
             c->dir = -c->dir;
             c->x += c->dir * 2;
         }
+        for (e = 0; e < MAX_CRATE; e++) {
+            if (!g_crate[e].on) {
+                continue;
+            }
+            if (iabs(g_crate[e].x - c->x) < 14 && iabs(g_crate[e].y - c->y) < 12) {
+                c->dir = -c->dir;
+                c->x += c->dir * 2;
+                break;
+            }
+        }
+        if (e < MAX_CRATE) {
+            continue;
+        }
+        for (e = 0; e < MAX_BAR; e++) {
+            if (g_bar[e].on && iabs(g_bar[e].x - c->x) < 12 && iabs(g_bar[e].y - c->y) < 12) {
+                burst_barrel(e);
+            }
+        }
         if (iabs(g_px - c->x) < 12 && iabs(g_py - c->y) < 12) {
             hurt_player(34);
         }
@@ -3200,7 +3781,43 @@ static int crate_busy(int x, int y, int self) {
             return 1;
         }
     }
+    for (i = 0; i < MAX_MINE; i++) {
+        if (g_mine[i].on && iabs(g_mine[i].x - x) < 14 && iabs(g_mine[i].y - y) < 14) {
+            return 1;
+        }
+    }
+    for (i = 0; i < g_ncrush; i++) {
+        if (g_crush[i].on && iabs(g_crush[i].x - x) < 14 && iabs(g_crush[i].y - y) < 14) {
+            return 1;
+        }
+    }
     return 0;
+}
+
+static int crate_blocked(int x, int y, int self) {
+    return box_hit(x, y, 7, 7) || crate_busy(x, y, self);
+}
+
+static void crush_enemies(int x, int y) {
+    int e;
+    for (e = 0; e < MAX_EN; e++) {
+        if (!g_enemy[e].on) {
+            continue;
+        }
+        if (iabs(g_enemy[e].x - x) < 14 && iabs(g_enemy[e].y - y) < 14) {
+            kill_enemy(e, 1);
+            sfx(SFX_HIT);
+        }
+    }
+}
+
+static void note_crate_secret(Crate *c) {
+    if (c->secret && (iabs(c->x - c->hx) > 12 || iabs(c->y - c->hy) > 12)) {
+        c->secret = 0;
+        g_map[ri(g_rx, g_ry)].keyed = 1;
+        spawn_pick(c->hx, c->hy, PK_MED, 35);
+        banner(tr("SEGRETO", "SECRET"), 50);
+    }
 }
 
 static void push_crates(int sx, int sy) {
@@ -3212,35 +3829,60 @@ static void push_crates(int sx, int sy) {
     }
     for (i = 0; i < MAX_CRATE; i++) {
         Crate *c = &g_crate[i];
-        int nx, ny;
+        int dx, dy;
         if (!c->on) {
             continue;
         }
-        if (iabs(c->x - px) >= 12 || iabs(c->y - py) >= 13) {
+        dx = c->x - g_px;
+        dy = c->y - g_py;
+        if (iabs(c->x - px) >= 14 || iabs(c->y - py) >= 14) {
             continue;
         }
-        nx = c->x;
-        ny = c->y;
-        if (sx && (!sy || iabs(c->x - g_px) >= iabs(c->y - g_py))) {
-            nx += sx;
-        } else {
-            ny += sy;
+        if ((sx && dx * sx > 0) || (sy && dy * sy > 0)) {
+            c->vx = sx > 0 ? 2 : sx < 0 ? -2 : 0;
+            c->vy = sy > 0 ? 2 : sy < 0 ? -2 : 0;
         }
-        if (box_hit(nx, ny, 7, 7) || crate_busy(nx, ny, i)) {
+    }
+}
+
+static void slide_crates(void) {
+    int i;
+    for (i = 0; i < MAX_CRATE; i++) {
+        Crate *c = &g_crate[i];
+        int ox, oy, tx, ty, nx, ny;
+        if (!c->on || (!c->vx && !c->vy)) {
             continue;
         }
-        if (g_map[ri(g_rx, g_ry)].trick && iabs(nx - c->gx) <= 8 && iabs(ny - c->gy) <= 8) {
-            nx = c->gx;
-            ny = c->gy;
+        ox = c->x;
+        oy = c->y;
+        nx = ox + c->vx;
+        ny = oy;
+        if (c->vx && crate_blocked(nx, ny, i)) {
+            c->vx = 0;
+            nx = ox;
+        }
+        ny = oy + c->vy;
+        if (c->vy && crate_blocked(nx, ny, i)) {
+            c->vy = 0;
+            ny = oy;
+        }
+        if (nx == ox && ny == oy) {
+            continue;
         }
         c->x = nx;
         c->y = ny;
-        if (c->secret && (iabs(c->x - c->hx) > 12 || iabs(c->y - c->hy) > 12)) {
-            c->secret = 0;
-            g_map[ri(g_rx, g_ry)].keyed = 1;
-            spawn_pick(c->hx, c->hy, PK_MED, 35);
-            banner(tr("SEGRETO", "SECRET"), 50);
+        crush_enemies(c->x, c->y);
+        tx = c->x >> 4;
+        ty = c->y >> 4;
+        if ((tx != (ox >> 4) || ty != (oy >> 4)) &&
+            (unsigned)tx < COLS && (unsigned)ty < ROWS &&
+            g_tiles[ty][tx] == TID_FLOOR_PAD) {
+            c->x = tx * 16 + 8;
+            c->y = ty * 16 + 8;
+            c->vx = 0;
+            c->vy = 0;
         }
+        note_crate_secret(c);
     }
 }
 
@@ -3309,6 +3951,8 @@ static void check_align(void) {
     }
     for (i = 0; i < 3; i++) {
         g_crate[i].on = 0;
+        g_crate[i].vx = 0;
+        g_crate[i].vy = 0;
     }
     g_ncrate = 0;
     r->keyed = 1;
@@ -3337,7 +3981,12 @@ static void sim_world(const lippus_pad_t *pad) {
     g_moving = hx || hy;
     if (g_moving) {
         push_crates(hx * step, hy * step);
-        try_move(&g_px, &g_py, hx * step, hy * step, 5, 6);
+    }
+    slide_crates();
+    if (g_moving || g_ncrate) {
+        if (g_moving) {
+            try_move(&g_px, &g_py, hx * step, hy * step, 5, 6);
+        }
         check_align();
     }
     door = stood_door();
@@ -3687,7 +4336,7 @@ static void draw_flames(void) {
             if ((unsigned)cx >= COLS || (unsigned)cy >= ROWS) {
                 break;
             }
-            if (solid_tid(g_tiles[cy][cx])) {
+            if (solid_tid(g_tiles[cy][cx]) || crate_covers(cx, cy)) {
                 blocked = 1;
             }
             if (blocked) {
@@ -3891,6 +4540,16 @@ static void draw_map(int x, int y, int scale) {
     }
 }
 
+static void crate_edge(int x, int y, int col) {
+    uint16_t c = C(col);
+    x += g_sox;
+    y += g_soy;
+    gfx_fill_rect(x, y, 16, 2, c);
+    gfx_fill_rect(x, y + 14, 16, 2, c);
+    gfx_fill_rect(x, y, 2, 16, c);
+    gfx_fill_rect(x + 14, y, 2, 16, c);
+}
+
 static void draw_world(void) {
     int ty, tx, i;
     g_sox = 0;
@@ -3911,6 +4570,9 @@ static void draw_world(void) {
                 tid = on ? TID_HAZARD_GRID_ON : TID_HAZARD_GRID_OFF;
             }
             tile_at(tx * 16, ty * 16, tid);
+            if (g_tiles[ty][tx] == TID_CRATE_COVER) {
+                crate_edge(tx * 16, ty * 16, COL_SHIELD_BLUE);
+            }
         }
     }
     draw_flames();
@@ -3925,12 +4587,24 @@ static void draw_world(void) {
     }
     for (i = 0; i < MAX_BAR; i++) {
         if (g_bar[i].on) {
+            int mark = 0;
             blit(g_bar[i].x - 8, g_bar[i].y - 8, &SPR_BARREL_PLASMA[0][0], 16, 16, 0, 0);
+            if (g_bar[i].loot == BL_MED) {
+                mark = COL_NEON_LIME;
+            } else if (g_bar[i].loot == BL_SH) {
+                mark = COL_ION_CYAN;
+            } else if (g_bar[i].loot == BL_AMMO) {
+                mark = COL_BATTERY_GOLD;
+            }
+            if (mark) {
+                gfx_fill_rect(g_bar[i].x - 3 + g_sox, g_bar[i].y + 4 + g_soy, 6, 2, C(mark));
+            }
         }
     }
     for (i = 0; i < MAX_CRATE; i++) {
         if (g_crate[i].on) {
             tile_at(g_crate[i].x - 8, g_crate[i].y - 8, TID_CRATE_COVER);
+            crate_edge(g_crate[i].x - 8, g_crate[i].y - 8, COL_BATTERY_GOLD);
         }
     }
     for (i = 0; i < g_ncrush; i++) {
@@ -4480,15 +5154,25 @@ static int crawl_skip(const lippus_pad_t *pad) {
                             LIPPUS_SELECT)) != 0;
 }
 
+static const char *crawl_at(int i) {
+    if (g_lang && g_story_en_n > 0) {
+        return i < g_story_en_n ? g_story_en[i] : 0;
+    }
+    if (!g_lang && g_story_it_n > 0) {
+        return i < g_story_it_n ? g_story_it[i] : 0;
+    }
+    return g_lang ? CRAWL_EN[i] : CRAWL_IT[i];
+}
+
 static void draw_crawl(void) {
-    const char *const *lines = g_lang ? CRAWL_EN : CRAWL_IT;
     int i;
     int last = 0;
+    const char *line;
     g_sox = 0;
     g_soy = 0;
     gfx_clear(C(COL_VOID_BLACK));
     draw_stars();
-    for (i = 0; lines[i]; i++) {
+    for (i = 0; (line = crawl_at(i)) != 0; i++) {
         int y = 248 - g_crawl + i * 12;
         int col = COL_BATTERY_GOLD;
         last = i;
@@ -4497,8 +5181,8 @@ static void draw_crawl(void) {
         } else if (i == 3 || i == 5 || i == 6) {
             col = COL_SPARK_YELLOW;
         }
-        if (y > -10 && y < 230 && lines[i][0]) {
-            text(-1, y, lines[i], col, 1);
+        if (y > -10 && y < 230 && line[0]) {
+            text(-1, y, line, col, 1);
         }
     }
     if (248 - g_crawl + last * 12 < -16) {
@@ -4531,6 +5215,56 @@ static void draw_lang(void) {
     text(78, 116, g_menu == 1 ? ">" : " ", COL_SPARK_YELLOW, 1);
     text(96, 116, "ENGLISH", g_menu == 1 ? COL_CHROME_WHITE : COL_TITANIUM_LIGHT, 1);
     text(-1, 152, tr("A SCEGLI   B INDIETRO", "A CHOOSE   B BACK"), COL_TITANIUM_LIGHT, 1);
+}
+
+static void draw_paks(void) {
+    int first = 0;
+    int i;
+    int row = 0;
+    char num[8];
+    title_bg();
+    text(-1, 16, tr("SCEGLI MAPPA", "CHOOSE MAP"), COL_ION_CYAN, 1);
+    if (g_menu > 3) {
+        first = g_menu - 3;
+    }
+    if (g_pak_n > 8 && first > g_pak_n - 8) {
+        first = g_pak_n - 8;
+    }
+    if (first < 0) {
+        first = 0;
+    }
+    for (i = first; i < g_pak_n && row < 8; i++) {
+        int y = 40 + row * 18;
+        int on = i == g_menu;
+        num[0] = (char)('0' + g_pak_xx[i] / 10);
+        num[1] = (char)('0' + g_pak_xx[i] % 10);
+        num[2] = 0;
+        text(28, y, on ? ">" : " ", COL_SPARK_YELLOW, 1);
+        text(46, y, num, on ? COL_BATTERY_GOLD : COL_TITANIUM_LIGHT, 1);
+        text(72, y, g_pak_title[i], on ? COL_CHROME_WHITE : COL_TITANIUM_LIGHT, 1);
+        row++;
+    }
+    text(-1, 206, tr("A GIOCA", "A PLAY"), COL_TITANIUM_LIGHT, 1);
+}
+
+static void tick_paks(const lippus_pad_t *pad) {
+    if (g_pak_n < 1) {
+        g_state = ST_TITLE;
+        return;
+    }
+    if (pad_pressed(pad, LIPPUS_UP)) {
+        g_menu = (g_menu + g_pak_n - 1) % g_pak_n;
+    }
+    if (pad_pressed(pad, LIPPUS_DOWN)) {
+        g_menu = (g_menu + 1) % g_pak_n;
+    }
+    if (pad_pressed(pad, LIPPUS_A) || pad_pressed(pad, LIPPUS_START)) {
+        use_pak(g_menu);
+        campaign_init();
+        g_state = ST_TITLE;
+        return;
+    }
+    draw_paks();
 }
 
 static void tick_lang(const lippus_pad_t *pad) {
@@ -4789,12 +5523,21 @@ static void tick_win(const lippus_pad_t *pad) {
 }
 
 void lippus_main(void) {
-    campaign_init();
+    scan_paks();
     load_disk();
     bake_tiles();
-    g_state = ST_TITLE;
     g_face = 2;
     bgm_set_theme(BGM_INFILTRATION);
+    if (g_pak_n > 1) {
+        g_menu = 0;
+        g_state = ST_PAK;
+    } else {
+        if (g_pak_n == 1) {
+            use_pak(0);
+        }
+        campaign_init();
+        g_state = ST_TITLE;
+    }
     for (;;) {
         lippus_pad_t pad = pad_poll();
         sfx_tick(FRAME);
@@ -4819,6 +5562,8 @@ void lippus_main(void) {
             tick_crawl(&pad);
         } else if (g_state == ST_LANG) {
             tick_lang(&pad);
+        } else if (g_state == ST_PAK) {
+            tick_paks(&pad);
         } else {
             tick_win(&pad);
         }

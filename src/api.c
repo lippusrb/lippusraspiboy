@@ -38,6 +38,7 @@ static lippus_api_t s_api = {
     .record_read = lippus_record_read,
     .record_write = lippus_record_write,
     .play = lippus_play,
+    .file_read = lippus_file_read,
 };
 
 const lippus_api_t *lippus_api_table(void) { return &s_api; }
@@ -57,6 +58,10 @@ int lippus_record_read(const char *name, void *dst, uint32_t cap) {
 
 int lippus_record_write(const char *name, const void *src, uint32_t len) {
     return fat_record_write(name, src, len);
+}
+
+int lippus_file_read(const char *folder, const char *name, void *dst, uint32_t cap, uint32_t offset) {
+    return fat_games_read(folder, name, dst, cap, offset);
 }
 
 void lippus_sleep(uint32_t ms) {

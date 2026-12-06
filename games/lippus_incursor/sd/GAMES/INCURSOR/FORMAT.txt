@@ -1,0 +1,128 @@
+Incursor limap, formato 2
+=========================
+
+Dove stanno
+-----------
+Sulla SD, nella cartella /GAMES/INCURSOR/.
+Sull'emulatore e' la stessa cartella, dentro il sorgente:
+games/lippus_incursor/sd/GAMES/INCURSOR/.
+
+I file si chiamano limapXX.txt. XX e' un numero di due cifre,
+da 00 a 99: limap00.txt, limap01.txt, limap02.txt.
+E' lo stesso schema dei pak0, pak1, pak2 di Quake:
+ogni file e' un pacchetto intero, non un singolo livello.
+
+Il gioco all'avvio cerca questi nomi.
+Se non ne trova nessuno, usa la campagna cucita nel programma.
+Se ne trova uno solo, parte con quello.
+Se ne trova piu' di uno, chiede quale usare.
+Il numero davanti al nome, nella schermata di scelta, e' la XX.
+
+Cosa c'e' in un file
+--------------------
+Un solo file descrive tutto il gioco: il nome della mappa,
+il testo che scorre all'avvio, e ogni livello.
+Cambiare file cambia quanti livelli ci sono, come si chiamano
+e che testo si legge prima di giocare.
+
+Righe che iniziano con # e righe vuote, fuori dal testo
+iniziale, si ignorano. Le parole chiave sono minuscole.
+
+  format 2
+  title INCURSORE
+  story it
+  prima riga italiana
+  seconda riga
+
+  story en
+  first english line
+
+  story end
+
+  zone
+  deck 1
+  area 1
+  name HOLD 1
+  seed 2768240641
+  start 2 5
+  room 2 5 start 0 0 ..c.
+  end
+
+title
+  Nome della mappa, fino a 20 caratteri.
+  Si legge nella schermata di scelta.
+
+story it / story en / story end
+  Testo che scorre verso l'alto quando si preme Start.
+  Una riga del file e' una riga a schermo, al massimo 35 caratteri.
+  Una riga vuota e' una riga vuota nello scorrimento.
+  story it e' l'italiano, story en l'inglese.
+  Se manca la lingua scelta, il gioco usa il testo cucito dentro.
+
+zone ... end
+  Un livello. L'ordine dei blocchi e' l'ordine di gioco.
+  Da 1 a 64 livelli.
+
+deck e area
+  Etichette, numeri da 0 a 255. Non cambiano l'ordine.
+
+name
+  Nome del livello, fino a 9 caratteri, quello in gioco.
+
+seed
+  Numero intero. Fissa i nemici di ogni stanza.
+
+start X Y
+  Prima stanza. X e Y da 0 a 7.
+
+room X Y kind tmpl dist NESW
+  Una stanza. Al massimo 18 per livello.
+  Subito dopo, una riga "grid" e 14 righe da 20 caratteri:
+  e' il contenuto della stanza, quello che si dipinge nell'editor.
+  # muro   . pavimento   C cassa   B barile vuoto
+  H barile salute   E barile scudo   M barile munizioni
+  R rotaia
+  G griglia   V sfiato   + pedana   Z fascia   P pilastro
+  T console   S server   N generatore
+  [ - ] muretto   | setto   = tubo orizzontale   ! tubo verticale
+  kind: combat, start, key, boss, loot.
+  tmpl: 0..7, lo schema da cui si e' partiti. Il gioco usa grid,
+  se c'e'. Senza grid usa ancora tmpl.
+  dist: passi dalla partenza. L'editor lo ricalcola.
+  NESW, quattro caratteri, nord est sud ovest:
+    . nessuna porta
+    c porta chiusa
+    l porta chiusa a chiave
+    o porta aperta
+  La porta va scritta uguale dall'altro lato.
+
+actors ... endactors
+  Nemici e oggetti messi a mano, uno per riga, dopo grid.
+  Se il blocco c'e', anche vuoto, la stanza non genera piu'
+  i nemici a caso: usa solo queste righe.
+  Senza il blocco, il gioco continua a generarli come prima.
+
+  grunt X Y      soldato
+  droid X Y      droid
+  elite X Y      elite
+  brute X Y      bruto
+  boss X Y       boss
+  mine X Y       mina
+  crate X Y      cassa da spingere
+  med X Y N      medkit. N e' la salute, 0 la rimette tutta
+  shield X Y N   scudo
+  fusion X Y N   munizioni fusion
+  yellow X Y N   munizioni gialle
+  red X Y N      cella rossa
+  key X Y        chiave
+  data X Y N     dati
+  scatter X Y    arma scatter
+  rail X Y       arma rail
+  minigun X Y    arma minigun
+
+  X da 0 a 19, Y da 0 a 13. Al massimo 8 nemici, 6 oggetti,
+  4 mine, 3 casse da spingere, un boss.
+
+In ogni livello servono una stanza start, una key e una boss.
+
+limap00.txt e' la campagna con cui il gioco esce di serie.

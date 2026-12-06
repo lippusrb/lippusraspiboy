@@ -88,3 +88,4 @@ lippus_add_game(lippus_bounce DISPLAY_NAME "Lippus Bounce" SOURCES games/lippus_
 lippus_add_game(lippus_breaker DISPLAY_NAME "Lippus Breaker" SOURCES games/lippus_breaker/main.c)
 lippus_add_game(skyward DISPLAY_NAME "Skyward Climb" SOURCES games/skyward/main.c)
 lippus_add_game(lippus_incursor DISPLAY_NAME "Lippus Incursor" SOURCES games/lippus_incursor/main.c)
+lippus_add_game(blue_shark DISPLAY_NAME "Blue Shark" SOURCES games/blue_shark/main.c)

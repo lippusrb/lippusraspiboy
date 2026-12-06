@@ -159,6 +159,49 @@ static int host_record_write(const char *name, const void *src, uint32_t len) {
     return 0;
 }
 
+static int host_file_read(const char *folder, const char *name, void *dst, uint32_t cap,
+                          uint32_t offset) {
+    const char *root = getenv("LIPPUS_SD");
+    char path[512];
+    FILE *file;
+    size_t got;
+    int i;
+    if (!folder || !name || !dst || cap == 0) {
+        return -1;
+    }
+    for (i = 0; folder[i]; i++) {
+        if (folder[i] == '/' || folder[i] == '\\') {
+            return -1;
+        }
+    }
+    for (i = 0; name[i]; i++) {
+        if (name[i] == '/' || name[i] == '\\') {
+            return -1;
+        }
+    }
+    if (!root || !root[0]) {
+        root = "games/lippus_incursor/sd";
+    }
+    if (snprintf(path, sizeof path, "%s/GAMES/%s/%s", root, folder, name) >= (int)sizeof path) {
+        return -1;
+    }
+    file = fopen(path, "rb");
+    if (!file) {
+        return 0;
+    }
+    if (fseek(file, (long)offset, SEEK_SET) != 0) {
+        fclose(file);
+        return -1;
+    }
+    got = fread(dst, 1, cap, file);
+    if (ferror(file)) {
+        fclose(file);
+        return -1;
+    }
+    fclose(file);
+    return (int)got;
+}
+
 void host_bind_api(int width, int height) {
     api.version = LIPPUS_API_VERSION;
     api.width = (uint16_t)width;
@@ -185,6 +228,7 @@ void host_bind_api(int width, int height) {
     api.record_read = host_record_read;
     api.record_write = host_record_write;
     api.play = host_play;
+    api.file_read = host_file_read;
     g_lippus_api = &api;
     host_gfx_init(width, height);
 }

@@ -45,3 +45,17 @@ static inline int sys_record_write(const char *name, const void *src, int len) {
     }
     return lippus_api()->record_write(name, src, (uint32_t)len);
 }
+
+/* File in /GAMES/<cartella>/<nome> sulla SD, sola lettura.
+   cartella e' 1-8 caratteri (lettere, cifre, '_'), nome e' 8.3
+   come "limap00.txt". Parte da offset. Ritorna i byte copiati,
+   0 se il file non c'e' o offset e' oltre la fine, -1 se errore.
+   Sul Pico serve il firmware con questa chiamata. Sull'emulatore
+   ./play legge $LIPPUS_SD/GAMES/<cartella>/<nome>. */
+static inline int sys_file_read(const char *folder, const char *name, void *dst, int cap,
+                                unsigned offset) {
+    if (!lippus_api()->file_read || cap < 0) {
+        return -1;
+    }
+    return lippus_api()->file_read(folder, name, dst, (uint32_t)cap, (uint32_t)offset);
+}

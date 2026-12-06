@@ -815,3 +815,99 @@ int fat_record_write(const char *name, const void *src, uint32_t len) {
     }
     return 0;
 }
+
+static int sfn_83(const char *name, uint8_t out[11]) {
+    int i = 0;
+    int n = 0;
+    int e = 0;
+    memset(out, ' ', 11);
+    if (!name || !name[0]) {
+        return 0;
+    }
+    while (name[i] && name[i] != '.') {
+        char ch = name[i];
+        if (ch >= 'a' && ch <= 'z') {
+            ch = (char)(ch - 32);
+        }
+        if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_') || n >= 8) {
+            return 0;
+        }
+        out[n++] = (uint8_t)ch;
+        i++;
+    }
+    if (n == 0) {
+        return 0;
+    }
+    if (name[i] == '.') {
+        i++;
+        while (name[i]) {
+            char ch = name[i];
+            if (ch >= 'a' && ch <= 'z') {
+                ch = (char)(ch - 32);
+            }
+            if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_') || e >= 3) {
+                return 0;
+            }
+            out[8 + e] = (uint8_t)ch;
+            e++;
+            i++;
+        }
+    }
+    return 1;
+}
+
+static int lookup_dir(uint32_t parent, int fat16, const uint8_t sfn[11], uint32_t *cluster) {
+    scan_t sc;
+    if (!dir_scan(parent, fat16, sfn, &sc)) {
+        return -1;
+    }
+    if (!sc.found) {
+        return 0;
+    }
+    if ((sc.attr & 0x10) == 0 || sc.start < 2u) {
+        return 0;
+    }
+    *cluster = sc.start;
+    return 1;
+}
+
+int fat_games_read(const char *folder, const char *name, void *dst, uint32_t cap, uint32_t offset) {
+    uint8_t games_sfn[11];
+    uint8_t folder_sfn[11];
+    uint8_t file_sfn[11];
+    uint32_t cluster = 0;
+    scan_t sc;
+    fat_file_t file;
+    int step;
+    uint32_t n;
+    if (!dst || cap == 0 || !sfn_from_name(folder, folder_sfn) || !sfn_83(name, file_sfn)) {
+        s_err = "nome";
+        return -1;
+    }
+    sfn_from_name("GAMES", games_sfn);
+    step = lookup_dir(fs.fat32 ? fs.root_cluster : 0, !fs.fat32, games_sfn, &cluster);
+    if (step <= 0) {
+        return step;
+    }
+    step = lookup_dir(cluster, 0, folder_sfn, &cluster);
+    if (step <= 0) {
+        return step;
+    }
+    if (!dir_scan(cluster, 0, file_sfn, &sc)) {
+        return -1;
+    }
+    if (!sc.found || (sc.attr & 0x10) != 0 || sc.start < 2u || sc.size == 0 || offset >= sc.size) {
+        return 0;
+    }
+    n = sc.size - offset;
+    if (n > cap) {
+        n = cap;
+    }
+    if (!fat_file_open(&file, sc.start, sc.size)) {
+        return -1;
+    }
+    if (!fat_file_seek(&file, offset)) {
+        return -1;
+    }
+    return fat_file_read(&file, dst, n);
+}

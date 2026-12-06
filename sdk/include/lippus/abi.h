@@ -64,6 +64,12 @@ typedef struct lippus_api {
     /* Campione 8 bit con segno, un colpo solo. count == 0 lo interrompe.
        Si somma alle quattro voci. Un nuovo play taglia quello in corso. */
     void (*play)(const int8_t *pcm, uint16_t count, uint8_t volume);
+    /* File in /GAMES/<cartella>/<nome> sulla SD. cartella: 1-8 caratteri,
+       lettere cifre e '_'. nome: 8.3, per esempio "limap00.txt".
+       Legge da offset, al massimo cap byte. Byte copiati, 0 se manca
+       o se offset e' oltre la fine, -1 se errore. Non scrive. */
+    int (*file_read)(const char *folder, const char *name, void *dst, uint32_t cap,
+                     uint32_t offset);
 } lippus_api_t;
 
 #define LIPPUS_RECORD_MAX 512u

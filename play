@@ -33,4 +33,7 @@ if [[ ! -f "$ROOT/games/$GAME/main.c" ]]; then
 fi
 
 make -C "$ROOT/host" GAME="$GAME"
+if [[ "$GAME" == "lippus_incursor" ]]; then
+    export LIPPUS_SD="$ROOT/games/lippus_incursor/sd"
+fi
 exec "$ROOT/build/host/$GAME" "$GAME"

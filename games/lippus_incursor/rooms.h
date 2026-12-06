@@ -1,7 +1,9 @@
 #pragma once
 
 /* Stanze 20x14. # muro, . pavimento, C cassa, G griglia,
-   V sfiatatoio, R binario, B barile. Pareti e macchine:
+   V sfiatatoio, R binario.
+   B barile vuoto, H barile salute, E barile scudo, M barile munizioni.
+   Pareti e macchine:
    [ - ] muretto, | setto, P pilastro, T console, S server,
    N generatore, = tubo orizzontale, ! tubo verticale,
    Z fascia, + pedana. Le porte le apre il generatore.

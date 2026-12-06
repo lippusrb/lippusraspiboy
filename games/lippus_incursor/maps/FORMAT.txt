@@ -1,0 +1,8 @@
+Le mappe di Incursor non stanno piu' qui.
+
+Ogni campagna e' un file limapXX.txt in
+
+  sd/GAMES/INCURSOR/
+
+sulla SD la stessa cartella e' /GAMES/INCURSOR/.
+Il formato e' descritto in sd/GAMES/INCURSOR/FORMAT.txt.
