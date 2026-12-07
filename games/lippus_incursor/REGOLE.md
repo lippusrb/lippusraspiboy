@@ -69,12 +69,7 @@ Si raccolgono camminandoci sopra.
 
 I muri, le casse fisse e le macchine non si attraversano. Le casse col bordo oro si spingono. Finiscono ferme se arrivano su una pedana.
 
-I barili al plasma esplodono se li colpisci, e l'esplosione può accenderne un altro vicino. Una striscia sul barile dice cosa lascia:
-
-- nessuna striscia: niente
-- verde: medkit
-- azzurro: cella scudo
-- oro: munizioni fusion
+I barili al plasma esplodono se li colpisci, e l'esplosione può accenderne un altro vicino. Hanno tutti lo stesso aspetto.
 
 Le mine esplodono se ci passi vicino, o se ci passa un nemico. La pressa, sul binario, schiaccia chi trova sulla sua strada. La griglia a terra fulmina a intermittenza. Lo sfiato nel muro sputa fiamma a tratti.
 

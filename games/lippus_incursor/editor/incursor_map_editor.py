@@ -550,6 +550,9 @@ def zone_errors(zone, index):
         err.append("%s: nessuna stanza" % label)
     for room in zone.rooms.values():
         counts[room.kind] += 1
+        barrels = sum(row.count(ch) for row in room.grid for ch in "BHEM")
+        if barrels > 16:
+            err.append("%s %d,%d: al massimo 16 barili" % (label, room.x, room.y))
         for d in range(4):
             door = room.doors[d]
             nx, ny = room.x + DX[d], room.y + DY[d]
@@ -1152,7 +1155,8 @@ def main():
             self._filling_val = False
             self.room_open = False
             self.room_tile = ROOM_TILE
-            self._tip = None
+            self._status_text = ""
+            self._tip_on = False
             self._images = {}
             root.title("Incursor — editor mappe")
             root.configure(bg="#12151c")
@@ -1256,7 +1260,9 @@ def main():
             else:
                 seqs = ["<%s-%s>" % (mod, chord)]
             for seq in dict.fromkeys(seqs):
-                self.root.bind_all(seq, handler)
+                # bind, non bind_all: su macOS bind_all insieme al menu
+                # puo' lasciare il puntatore preso e i clic non arrivano piu'.
+                self.root.bind(seq, handler)
 
         def _make_icon(self, rows, bg):
             scale = 2
@@ -1436,7 +1442,8 @@ def main():
                 mid, width=side, height=side, bg="#0c0e13", highlightthickness=0
             )
             self.grid.pack()
-            self.grid.bind("<Button-1>", self.on_grid)
+            self.grid.bind("<Button-1>", lambda e: self.on_grid(e) or "break")
+            self.grid.bind("<B1-Motion>", lambda _e: "break")
             tk.Label(
                 mid,
                 text="porte:  gialla chiusa   rossa a chiave   verde aperta",
@@ -1461,7 +1468,8 @@ def main():
             self.prop_scroll.configure(yscrollcommand=prop_bar.set)
             prop_bar.pack(side="right", fill="y")
             self.prop_scroll.pack(side="left", fill="both", expand=True)
-            self.prop_scroll.bind("<Enter>", lambda _e: self.prop_scroll.focus_set())
+            self.prop_scroll.bind("<Button-1>", lambda _e: "break")
+            self.prop_scroll.bind("<B1-Motion>", lambda _e: "break")
             self.prop_scroll.bind("<MouseWheel>", self._scroll_props)
             props.bind("<MouseWheel>", self._scroll_props)
 
@@ -1557,9 +1565,9 @@ def main():
                 highlightthickness=0,
             )
             self.preview.pack(side="left", anchor="n")
-            self.preview.bind("<Button-1>", self.on_preview_down)
-            self.preview.bind("<B1-Motion>", self.on_preview_move)
-            self.preview.bind("<ButtonRelease-1>", self.on_preview_up)
+            self.preview.bind("<Button-1>", lambda e: self.on_preview_down(e) or "break")
+            self.preview.bind("<B1-Motion>", lambda e: self.on_preview_move(e) or "break")
+            self.preview.bind("<ButtonRelease-1>", lambda e: self.on_preview_up(e) or "break")
             self.preview.bind("<Motion>", self.on_preview_hover)
             self.preview.bind("<Leave>", lambda _e: self._tip_hide())
             sidepal = tk.Frame(work, bg="#12151c")
@@ -1722,22 +1730,25 @@ def main():
             widget.bind("<Enter>", lambda e, tip=text: self._tip_show(tip, e.x_root, e.y_root))
             widget.bind("<Leave>", lambda _e: self._tip_hide())
 
-        def _tip_show(self, text, x, y):
-            if self._tip is None:
-                self._tip = tk.Toplevel(self.root)
-                self._tip.wm_overrideredirect(True)
-                self._tip.configure(bg="#1a2030")
-                self._tip_label = tk.Label(
-                    self._tip, text="", bg="#1a2030", fg="#f4f1ea", padx=8, pady=4, justify="left"
-                )
-                self._tip_label.pack()
-            self._tip_label.configure(text=text)
-            self._tip.geometry("+%d+%d" % (x + 14, y + 18))
-            self._tip.deiconify()
+        def _set_status(self, text):
+            self._status_text = text
+            self._tip_on = False
+            if hasattr(self, "status"):
+                self.status.configure(text=text)
+
+        def _tip_show(self, text, _x=0, _y=0):
+            # Testo in basso, non un riquadro sopra la griglia: quel riquadro
+            # seguiva il mouse e ogni tanto si prendeva il clic.
+            self._tip_on = True
+            if hasattr(self, "status"):
+                self.status.configure(text=text)
 
         def _tip_hide(self):
-            if self._tip is not None:
-                self._tip.withdraw()
+            if not self._tip_on:
+                return
+            self._tip_on = False
+            if hasattr(self, "status"):
+                self.status.configure(text=self._status_text)
 
         def back_to_map(self):
             self._tip_hide()
@@ -1764,13 +1775,13 @@ def main():
 
         def _status_loaded(self):
             if self.paks:
-                self.status.configure(
-                    text="%d mappe in %s — un file limapXX.txt e' tutta la campagna. Copialo in /GAMES/INCURSOR/ sulla SD."
+                self._set_status(
+                    "%d mappe in %s — un file limapXX.txt e' tutta la campagna. Copialo in /GAMES/INCURSOR/ sulla SD."
                     % (len(self.paks), self.folder)
                 )
             else:
-                self.status.configure(
-                    text="Nessun limapXX.txt. Importa la campagna di serie oppure crea una mappa. Cartella: %s"
+                self._set_status(
+                    "Nessun limapXX.txt. Importa la campagna di serie oppure crea una mappa. Cartella: %s"
                     % self.folder
                 )
 
@@ -1933,7 +1944,7 @@ def main():
             used = {pak.num for pak in self.paks}
             num = next((n for n in range(100) if n not in used), None)
             if num is None:
-                self.status.configure(text="Ci sono gia' 100 mappe")
+                self._set_status("Ci sono gia' 100 mappe")
                 return
             self.apply_head()
             pak = Pak(num, "MAPPA %02d" % num)
@@ -2048,7 +2059,7 @@ def main():
             self._remove_relief("flat")
             self.brush_name.set("Casella: " + (name or ch))
             if hasattr(self, "status"):
-                self.status.configure(text="Trascina sulle caselle vuote per dipingere.")
+                self._set_status("Trascina sulle caselle vuote per dipingere.")
 
         def pick_actor(self, kind, name=None):
             self.tool = ("act", kind)
@@ -2065,7 +2076,7 @@ def main():
             self.brush_name.set("Da aggiungere: " + name)
             if kind in PICK_NAMES:
                 self._set_val(row[4])
-            self.status.configure(text="Casella vuota: aggiunge " + name + ". Su un elemento: lo seleziona.")
+            self._set_status("Casella vuota: aggiunge " + name + ". Su un elemento: lo seleziona.")
 
         def pick_remove(self):
             self.tool = ("remove", None)
@@ -2075,7 +2086,7 @@ def main():
                 button.configure(relief="flat")
             self._remove_relief("sunken")
             self.brush_name.set("Rimuovi")
-            self.status.configure(text="Clicca un elemento per cancellarlo.")
+            self._set_status("Clicca un elemento per cancellarlo.")
 
         def _remove_relief(self, relief):
             style = "DangerOn.TButton" if relief == "sunken" else "Danger.TButton"
@@ -2176,7 +2187,7 @@ def main():
             if self._pending:
                 self._commit()
             if not self.undo_stack:
-                self.status.configure(text="Niente da annullare")
+                self._set_status("Niente da annullare")
                 return "break"
             batch = self.undo_stack.pop()
             self.redo_stack.append([self._current(dump) for dump in batch])
@@ -2189,7 +2200,7 @@ def main():
             if self._typing():
                 return
             if not self.redo_stack:
-                self.status.configure(text="Niente da ripetere")
+                self._set_status("Niente da ripetere")
                 return "break"
             batch = self.redo_stack.pop()
             self.undo_stack.append([self._current(dump) for dump in batch])
@@ -2340,7 +2351,7 @@ def main():
                 self._drag = "move"
                 self._begin([room])
                 self._select_actor(actor)
-                self.status.configure(text="Selezionato. Trascina per spostarlo.")
+                self._set_status("Selezionato. Trascina per spostarlo.")
                 return
             kind, _obj = self._occupied(room, x, y)
             if self.tool[0] == "remove":
@@ -2352,7 +2363,7 @@ def main():
                 self._drag = "movetile"
                 self._begin([room])
                 self.draw_actors(room)
-                self.status.configure(text="Selezionato. Trascina per spostarlo.")
+                self._set_status("Selezionato. Trascina per spostarlo.")
                 return
             self.picked = None
             self.tile_sel = None
@@ -2471,12 +2482,12 @@ def main():
                 self.tile_sel = (x, y)
                 self.picked = None
                 self.draw_actors(room)
-                self.status.configure(text="Qui c'è già un elemento. Trascinalo per spostarlo.")
+                self._set_status("Qui c'è già un elemento. Trascinalo per spostarlo.")
                 return
             kind = self.tool[1]
             limit = actor_limit(room, kind)
             if limit:
-                self.status.configure(text=limit)
+                self._set_status(limit)
                 return
             actor = {"kind": kind, "x": x, "y": y, "val": self._read_val(kind)}
             room.actors.append(actor)
@@ -2484,12 +2495,12 @@ def main():
             self.manual_var.set(1)
             self._select_actor(actor)
             self.show_errors()
-            self.status.configure(text="Aggiunto %s. Trascinalo per spostarlo." % ACTOR_BY[kind][1])
+            self._set_status("Aggiunto %s. Trascinalo per spostarlo." % ACTOR_BY[kind][1])
 
         def remove_selected(self):
             room = self.selected_room()
             if room is None or self.picked not in room.actors:
-                self.status.configure(text="Prima clicca un elemento nella stanza.")
+                self._set_status("Prima clicca un elemento nella stanza.")
                 return
             self._begin([room])
             room.actors.remove(self.picked)
@@ -2522,7 +2533,7 @@ def main():
                 return
             if room is None:
                 if len(zone.rooms) >= 18:
-                    self.status.configure(text="Una zona tiene al massimo 18 stanze")
+                    self._set_status("Una zona tiene al massimo 18 stanze")
                     return
                 zone.rooms[(gx, gy)] = Room(gx, gy, "combat", 0, 0)
                 for d in range(4):
@@ -2753,7 +2764,7 @@ def main():
                 self.add_pak()
             pak = parse_limap(STOCK.read_text(encoding="utf-8"))
             self._replace(pak.zones)
-            self.status.configure(text="Livelli di serie nella mappa aperta. Il testo iniziale resta quello della mappa.")
+            self._set_status("Livelli di serie nella mappa aperta. Il testo iniziale resta quello della mappa.")
 
         def import_file(self):
             path = filedialog.askopenfilename(
@@ -2795,15 +2806,15 @@ def main():
             except OSError as exc:
                 messagebox.showerror("Incursor", str(exc))
                 return
-            self.status.configure(
-                text="Scritte %d mappe in %s — rilancia ./play lippus_incursor, oppure copia i file sulla SD"
+            self._set_status(
+                "Scritte %d mappe in %s — rilancia ./play lippus_incursor, oppure copia i file sulla SD"
                 % (len(self.paks), self.folder)
             )
             self.show_errors()
 
         def add_zone(self):
             if len(self.zones) >= 64:
-                self.status.configure(text="Al massimo 64 zone")
+                self._set_status("Al massimo 64 zone")
                 return
             self.apply_head()
             self.zones.append(blank_zone(len(self.zones) + 1))

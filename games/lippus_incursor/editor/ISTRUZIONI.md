@@ -70,7 +70,7 @@ A destra si impostano nome della zona (al massimo 9 caratteri), seed, ponte, are
 
 ## Modificare una stanza
 
-L'editor della stanza occupa tutta l'area a destra dell'elenco mappe. La stanza è 20 caselle per 14. Gli oggetti si vedono come nel gioco. Passandoci sopra compare la descrizione.
+L'editor della stanza occupa tutta l'area a destra dell'elenco mappe. La stanza è 20 caselle per 14. Gli oggetti si vedono come nel gioco. Passandoci sopra, la descrizione compare nella riga in basso.
 
 In alto, accanto al nome, c'è l'elenco delle uscite, per esempio `uscite: E chiusa · S chiusa`. Sulla mappa le uscite sono disegnate al loro posto, con la lettera del lato: **N**, **E**, **S**, **O**. Le porte non si dipingono qui: si cambiano dalla griglia 8×8, cliccando il bordo della stanza.
 

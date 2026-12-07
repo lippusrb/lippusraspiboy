@@ -110,7 +110,7 @@
 #define MAX_SHOT 22
 #define MAX_PICK 6
 #define MAX_MINE 4
-#define MAX_BAR 4
+#define MAX_BAR 16
 #define MAX_CRATE 3
 #define MAX_VENT 8
 #define MAX_CRUSH 2
@@ -4587,18 +4587,7 @@ static void draw_world(void) {
     }
     for (i = 0; i < MAX_BAR; i++) {
         if (g_bar[i].on) {
-            int mark = 0;
             blit(g_bar[i].x - 8, g_bar[i].y - 8, &SPR_BARREL_PLASMA[0][0], 16, 16, 0, 0);
-            if (g_bar[i].loot == BL_MED) {
-                mark = COL_NEON_LIME;
-            } else if (g_bar[i].loot == BL_SH) {
-                mark = COL_ION_CYAN;
-            } else if (g_bar[i].loot == BL_AMMO) {
-                mark = COL_BATTERY_GOLD;
-            }
-            if (mark) {
-                gfx_fill_rect(g_bar[i].x - 3 + g_sox, g_bar[i].y + 4 + g_soy, 6, 2, C(mark));
-            }
         }
     }
     for (i = 0; i < MAX_CRATE; i++) {

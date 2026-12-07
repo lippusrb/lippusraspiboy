@@ -4,7 +4,7 @@ Questo file è per chi costruisce le mappe. Non va dato ai giocatori: le soluzio
 
 Un enigma è già risolto se, appena si entra nella stanza, la condizione è vera senza che il giocatore sposti nulla. In quel caso il premio parte da solo.
 
-In una stanza ci stanno al massimo 3 casse da spingere, 4 barili, 2 rotaie, 4 mine, 8 nemici e 6 oggetti a terra. Il contenuto di un barile usa uno di quei 6 posti: se sono già tutti pieni, l'esplosione non lascia nulla.
+In una stanza ci stanno al massimo 3 casse da spingere, 16 barili, 2 rotaie, 4 mine, 8 nemici e 6 oggetti a terra. Il contenuto di un barile usa uno di quei 6 posti: se sono già tutti pieni, l'esplosione non lascia nulla.
 
 ## Tre casse sulle pedane
 
@@ -33,7 +33,7 @@ Senza il blocco `actors` il gioco, in quella stanza, piazza da solo tre casse sp
 
 ## Barili
 
-Quattro caselle, stesso sprite, striscia diversa in gioco e bordo diverso nell'editor.
+Quattro caselle, stesso sprite. In gioco sono identici. Nell'editor il bordo dice il contenuto.
 
 | Casella | Bordo | All'esplosione |
 |---|---|---|
