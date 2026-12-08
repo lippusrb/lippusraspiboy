@@ -126,12 +126,13 @@
 typedef struct {
     uint8_t on, kind, tmpl, dist;
     uint8_t door[4];
-    uint8_t visited, cleared, looted, keyed, trick, hatch, gate;
+    uint8_t visited, cleared, looted, keyed, trick, hatch, gate, down;
 } Room;
 
 typedef struct {
     int x, y, hp, maxhp, kind, on;
     int cd, burst, shield, kt, kvx, kvy, strafe;
+    int mark;
 } Enemy;
 
 typedef struct {
@@ -1712,7 +1713,7 @@ static void bind_crate_pads(void) {
     }
 }
 
-static void spawn_enemy(int kind, int x, int y) {
+static void spawn_enemy(int kind, int x, int y, int mark) {
     int i;
     Enemy *e = 0;
     for (i = 0; i < MAX_EN; i++) {
@@ -1726,6 +1727,7 @@ static void spawn_enemy(int kind, int x, int y) {
     }
     e->on = 1;
     e->kind = kind;
+    e->mark = mark;
     e->x = x;
     e->y = y;
     e->cd = 20 + (int)(rnd() % 20);
@@ -1769,10 +1771,22 @@ static void spawn_mine(void) {
 
 static void spawn_pack(int n) {
     int i, x, y;
+    int skipped = 0;
+    Room *r = &g_map[ri(g_rx, g_ry)];
+    if (n > MAX_EN) {
+        n = MAX_EN;
+    }
     for (i = 0; i < n; i++) {
-        if (pick_cell(&x, &y)) {
-            spawn_enemy(pack_kind(i), x, y);
+        if (r->down & (uint8_t)(1u << i)) {
+            skipped++;
+            continue;
         }
+        if (pick_cell(&x, &y)) {
+            spawn_enemy(pack_kind(i), x, y, i);
+        }
+    }
+    if (n > 0 && skipped == n) {
+        r->cleared = 1;
     }
 }
 
@@ -1874,6 +1888,7 @@ static void spawn_population(void) {
             r->looted = 1;
         }
         if (!r->cleared) {
+            int alive = 0;
             for (i = 0; i < g_act_n[slot] && enemies < MAX_EN; i++) {
                 int k = g_act_k[slot][i];
                 int ek = -1;
@@ -1889,11 +1904,16 @@ static void spawn_population(void) {
                     ek = EK_BOSS;
                 }
                 if (ek >= 0) {
-                    spawn_enemy(ek, g_act_x[slot][i] * 16 + 8, g_act_y[slot][i] * 16 + 8);
+                    if (r->down & (uint8_t)(1u << enemies)) {
+                        enemies++;
+                        continue;
+                    }
+                    spawn_enemy(ek, g_act_x[slot][i] * 16 + 8, g_act_y[slot][i] * 16 + 8, enemies);
                     enemies++;
+                    alive++;
                 }
             }
-            if (enemies == 0 || r->kind == K_START) {
+            if (alive == 0 || r->kind == K_START) {
                 r->cleared = 1;
             }
         }
@@ -1961,7 +1981,11 @@ static void spawn_population(void) {
         return;
     }
     if (r->kind == K_BOSS) {
-        spawn_enemy(EK_BOSS, 160, 104);
+        if (r->down & 1u) {
+            r->cleared = 1;
+            return;
+        }
+        spawn_enemy(EK_BOSS, 160, 104, 0);
         return;
     }
     if (!r->looted && r->kind == K_COMBAT) {
@@ -2653,6 +2677,7 @@ static void load_zone(int index) {
         g_map[i].trick = 0;
         g_map[i].hatch = 0;
         g_map[i].gate = 0;
+        g_map[i].down = 0;
         for (d = 0; d < 4; d++) {
             g_map[i].door[d] = D_NONE;
         }
@@ -2962,6 +2987,9 @@ static void kill_enemy(int index, int close) {
     k = e->kind;
     x = e->x;
     y = e->y;
+    if (e->mark >= 0 && e->mark < MAX_EN) {
+        g_map[ri(g_rx, g_ry)].down |= (uint8_t)(1u << e->mark);
+    }
     e->on = 0;
     maybe_drop(x, y, k, close);
     spawn_fx(x, y);
@@ -3622,7 +3650,7 @@ static void think_enemy(Enemy *e, int index) {
             if (phase == 2 && n < cap) {
                 int sx, sy;
                 if (pick_cell(&sx, &sy)) {
-                    spawn_enemy(g_deck >= 38 ? EK_ELITE : EK_DROID, sx, sy);
+                    spawn_enemy(g_deck >= 38 ? EK_ELITE : EK_DROID, sx, sy, -1);
                 }
             }
         }
