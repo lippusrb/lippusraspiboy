@@ -76,7 +76,8 @@ start X Y
   Prima stanza. X e Y da 0 a 7.
 
 room X Y kind tmpl dist NESW
-  Una stanza. Al massimo 18 per livello.
+  Una stanza. Al massimo 18 stanze normali per livello,
+  piu' una secret. La secret non conta in quel numero.
   Subito dopo, una riga "grid" e 14 righe da 20 caratteri:
   e' il contenuto della stanza, quello che si dipinge nell'editor.
   # muro   . pavimento   C cassa   B barile vuoto
@@ -85,7 +86,10 @@ room X Y kind tmpl dist NESW
   G griglia   V sfiato   + pedana   Z fascia   P pilastro
   T console   S server   N generatore
   [ - ] muretto   | setto   = tubo orizzontale   ! tubo verticale
-  kind: combat, start, key, boss, loot.
+  kind: combat, start, key, boss, loot, secret.
+  secret e' la stanza nascosta del passaggio segreto.
+  Al massimo una per zona, senza porte, e non conta
+  fra le 18 stanze normali.
   tmpl: 0..7, lo schema da cui si e' partiti. Il gioco usa grid,
   se c'e'. Senza grid usa ancora tmpl.
   dist: passi dalla partenza. L'editor lo ricalcola.
@@ -119,6 +123,13 @@ actors ... endactors
   scatter X Y    arma scatter
   rail X Y       arma rail
   minigun X Y    arma minigun
+  hatch X Y      passaggio segreto. Uno per stanza.
+                 Fuori dalla stanza secret va coperto da una cassa
+                 o da un barile. Dentro secret e' il ritorno.
+  button X Y     pulsante. Uno per stanza. Si preme con X, da sopra.
+  gate X Y       passaggio fisso. Uno fra gate e timed.
+                 Chiuso blocca. Il pulsante lo apre per sempre.
+  timed X Y      passaggio a tempo. Il pulsante lo apre 15 secondi.
 
   X da 0 a 19, Y da 0 a 13. Al massimo 8 nemici, 6 oggetti,
   4 mine, 3 casse da spingere, un boss.

@@ -29,7 +29,7 @@ static const char INC_CAMPAIGN[] =
 "#   o porta aperta\n"
 "# La porta va scritta uguale dall'altro lato.\n"
 "# Servono una stanza start, una key e una boss.\n"
-"# Al massimo 18 stanze per zona, al massimo 64 zone.\n"
+"# Al massimo 18 stanze normali per zona, piu' una nascosta, al massimo 64 zone.\n"
 "\n"
 "format 1\n"
 "zones 45\n"

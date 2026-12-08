@@ -31,6 +31,12 @@
 #define K_KEY 2
 #define K_BOSS 3
 #define K_LOOT 4
+#define K_SECRET 5
+
+#define AK_HATCH 18
+#define AK_BUTTON 19
+#define AK_GATE 20
+#define AK_TIMED 21
 
 #define W_PISTOL 0
 #define W_SCATTER 1
@@ -120,7 +126,7 @@
 typedef struct {
     uint8_t on, kind, tmpl, dist;
     uint8_t door[4];
-    uint8_t visited, cleared, looted, keyed, trick;
+    uint8_t visited, cleared, looted, keyed, trick, hatch, gate;
 } Room;
 
 typedef struct {
@@ -215,6 +221,9 @@ typedef struct __attribute__((packed)) {
     uint16_t pick_x[6];
     uint16_t pick_y[6];
     uint16_t ward;
+    uint8_t hatch[8];
+    uint8_t gate[8];
+    uint8_t back_ok, back_x, back_y, back_tx, back_ty;
 } Slot;
 
 typedef char old_rec_size_ok[(sizeof(OldRec) == 122) ? 1 : -1];
@@ -294,6 +303,10 @@ static int g_ammo_s, g_ammo_y, g_grenades, g_has_key, g_key_used;
 static int g_data, g_hp_rank, g_heat_rank, g_dot_rank, g_unlocks;
 static int g_cd, g_melee_cd, g_iframes, g_ward, g_combat, g_moving;
 static int g_slow, g_slash, g_rail_t, g_rail_x, g_rail_y, g_grid_off;
+static int g_btn_on, g_btn_tx, g_btn_ty;
+static int g_gate_kind, g_gate_tx, g_gate_ty, g_gate_open, g_gate_timer;
+static int g_back_ok, g_back_x, g_back_y, g_back_tx, g_back_ty;
+static int g_hatch_hold, g_hatch_hold_tx, g_hatch_hold_ty;
 static int g_shake, g_dot, g_boss_down, g_spiral, g_firing;
 static int g_slot_mode, g_slot_back, g_confirm;
 static int g_crawl;
@@ -464,20 +477,25 @@ static void read_slots(void) {
         mem_zero(&s, (int)sizeof(s));
         n = sys_record_read(name, &s, (int)sizeof(s));
         if (n == (int)sizeof(s) && s.magic[0] == 'S' && s.magic[1] == 'A' && s.magic[2] == 'V' &&
-            s.magic[3] == '3') {
+            s.magic[3] == '4') {
             g_slot[i] = s;
             g_slot_ok[i] = 1;
-        } else if (n == (int)sizeof(s) - 2 && s.magic[0] == 'S' && s.magic[1] == 'A' &&
+        } else if (n == (int)sizeof(s) - 21 && s.magic[0] == 'S' && s.magic[1] == 'A' &&
+                   s.magic[2] == 'V' && s.magic[3] == '3') {
+            g_slot[i] = s;
+            g_slot[i].magic[3] = '4';
+            g_slot_ok[i] = 1;
+        } else if (n == (int)sizeof(s) - 23 && s.magic[0] == 'S' && s.magic[1] == 'A' &&
                    s.magic[2] == 'V' && s.magic[3] == '2') {
             g_slot[i] = s;
-            g_slot[i].magic[3] = '3';
+            g_slot[i].magic[3] = '4';
             g_slot[i].ward = 0;
             g_slot_ok[i] = 1;
         } else if (n == (int)sizeof(SlotV1) && s.magic[0] == 'S' && s.magic[1] == 'A' &&
                    s.magic[2] == 'V' && s.magic[3] == '1') {
             int k;
             g_slot[i] = s;
-            g_slot[i].magic[3] = '3';
+            g_slot[i].magic[3] = '4';
             g_slot[i].pick_n = 0;
             for (k = 0; k < 8; k++) {
                 g_slot[i].keyed[k] = s.visited[k];
@@ -496,7 +514,7 @@ static int write_slot(int i) {
     g_slot[i].magic[0] = 'S';
     g_slot[i].magic[1] = 'A';
     g_slot[i].magic[2] = 'V';
-    g_slot[i].magic[3] = '3';
+    g_slot[i].magic[3] = '4';
     if (sys_record_write(name, &g_slot[i], (int)sizeof(g_slot[i])) != 0) {
         return 0;
     }
@@ -1039,6 +1057,9 @@ static int solid_at(int x, int y) {
     if (x < 0 || y < 0 || x >= 320 || y >= 224) {
         return 1;
     }
+    if (g_gate_kind && !g_gate_open && (x >> 4) == g_gate_tx && (y >> 4) == g_gate_ty) {
+        return 1;
+    }
     return solid_tid(g_tiles[y >> 4][x >> 4]);
 }
 
@@ -1249,16 +1270,19 @@ static void stamp_doors(void) {
 
 static void seed_trial_props(const Room *r);
 
-static char g_art[18][14][21];
-static uint8_t g_art_ok[18];
+/* 18 stanze normali e, in piu', una nascosta. */
+#define NORMAL_MAX 18
+#define ART_MAX (NORMAL_MAX + 1)
+static char g_art[ART_MAX][14][21];
+static uint8_t g_art_ok[ART_MAX];
 static uint8_t g_art_i[8][8];
 #define ACT_MAX 24
-static uint8_t g_act_on[18];
-static uint8_t g_act_n[18];
-static uint8_t g_act_k[18][ACT_MAX];
-static uint8_t g_act_x[18][ACT_MAX];
-static uint8_t g_act_y[18][ACT_MAX];
-static uint8_t g_act_v[18][ACT_MAX];
+static uint8_t g_act_on[ART_MAX];
+static uint8_t g_act_n[ART_MAX];
+static uint8_t g_act_k[ART_MAX][ACT_MAX];
+static uint8_t g_act_x[ART_MAX][ACT_MAX];
+static uint8_t g_act_y[ART_MAX][ACT_MAX];
+static uint8_t g_act_v[ART_MAX][ACT_MAX];
 
 static void clear_room_art(void) {
     int x, y;
@@ -1267,7 +1291,7 @@ static void clear_room_art(void) {
             g_art_i[x][y] = 255;
         }
     }
-    for (x = 0; x < 18; x++) {
+    for (x = 0; x < ART_MAX; x++) {
         g_art_ok[x] = 0;
         g_act_on[x] = 0;
         g_act_n[x] = 0;
@@ -1298,15 +1322,32 @@ static void place_barrel(int x, int y, int loot) {
     g_nbar++;
 }
 
+static int listed_hatch(int slot, int tx, int ty) {
+    int i;
+    if (slot < 0 || slot >= ART_MAX) {
+        return 0;
+    }
+    for (i = 0; i < g_act_n[slot]; i++) {
+        if (g_act_k[slot][i] == AK_HATCH && g_act_x[slot][i] == tx && g_act_y[slot][i] == ty) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void build_geometry(void) {
     const Room *r = &g_map[ri(g_rx, g_ry)];
     int ty, tx;
     int rails[2];
     int nrail = 0;
     wipe_actors();
+    g_btn_on = 0;
+    g_gate_kind = 0;
+    g_gate_open = 0;
+    g_gate_timer = 0;
     {
         int slot = g_art_i[g_rx][g_ry];
-        int authored = slot < 18 && g_art_ok[slot];
+        int authored = slot < ART_MAX && g_art_ok[slot];
         for (ty = 0; ty < ROWS; ty++) {
             for (tx = 0; tx < COLS; tx++) {
                 char ch = authored ? g_art[slot][ty][tx] : TMPL[r->tmpl][ty][tx];
@@ -1372,14 +1413,16 @@ static void build_geometry(void) {
             } else if (ch == 'B' || ch == 'H' || ch == 'E' || ch == 'M') {
                 int loot = BL_NONE;
                 tid = TID_FLOOR_PLATE;
-                if (ch == 'H') {
-                    loot = BL_MED;
-                } else if (ch == 'E') {
-                    loot = BL_SH;
-                } else if (ch == 'M') {
-                    loot = BL_AMMO;
+                if (!(r->hatch && listed_hatch(slot, tx, ty))) {
+                    if (ch == 'H') {
+                        loot = BL_MED;
+                    } else if (ch == 'E') {
+                        loot = BL_SH;
+                    } else if (ch == 'M') {
+                        loot = BL_AMMO;
+                    }
+                    place_barrel(tx * 16 + 8, ty * 16 + 8, loot);
                 }
-                place_barrel(tx * 16 + 8, ty * 16 + 8, loot);
             }
             g_tiles[ty][tx] = (uint8_t)tid;
             }
@@ -1451,72 +1494,22 @@ static int row_open(int ty) {
     return n >= 14;
 }
 
-/* Tre casse da spingere sui tre riquadri. Allineate, spariscono. */
-static int find_align(int tx[3], int ty[3], int ox[3], int oy[3]) {
-    int horiz, y, x, k;
-    for (horiz = 1; horiz >= 0; horiz--) {
-        for (y = 3; y <= 9; y++) {
-            for (x = 3; x <= 15; x++) {
-                int ok = 1;
-                for (k = 0; k < 3; k++) {
-                    int gx = horiz ? x + k : x;
-                    int gy = horiz ? y : y + k;
-                    int sx = horiz ? gx : gx + 1;
-                    int sy = horiz ? gy - 1 : gy;
-                    if (!spawn_cell_ok(gx, gy) || !spawn_cell_ok(sx, sy)) {
-                        ok = 0;
-                    }
-                    if (iabs(gx - (g_px >> 4)) + iabs(gy - (g_py >> 4)) < 2) {
-                        ok = 0;
-                    }
-                }
-                if (!ok) {
-                    continue;
-                }
-                for (k = 0; k < 3; k++) {
-                    tx[k] = horiz ? x + k : x;
-                    ty[k] = horiz ? y : y + k;
-                    ox[k] = horiz ? tx[k] : tx[k] + 1;
-                    oy[k] = horiz ? ty[k] - 1 : ty[k];
-                }
-                return 1;
-            }
-        }
-    }
-    return 0;
-}
-
 /* Sui primi ponti i disegni di stanza non hanno barili ne' binari.
-   Il segreto di allineamento sta nella stanza marcata da raise_zone. */
+   Le tre casse sulle pedane le mette la mappa, non questo riempimento. */
 static void seed_trial_props(const Room *r) {
     int tx, ty, ax, ay, py;
-    int goal_x[3], goal_y[3], off_x[3], off_y[3];
     int slot = g_art_i[g_rx][g_ry];
-    if (slot < 18 && g_act_on[slot]) {
+    if (r->kind == K_SECRET) {
+        return;
+    }
+    if (slot < ART_MAX && g_act_on[slot]) {
         return;
     }
     ax = -1;
     ay = -1;
-    if (r->trick && !r->keyed && find_align(goal_x, goal_y, off_x, off_y)) {
-        int k;
-        for (k = 0; k < 3; k++) {
-            g_tiles[goal_y[k]][goal_x[k]] = TID_FLOOR_PAD;
-            g_crate[k].x = off_x[k] * 16 + 8;
-            g_crate[k].y = off_y[k] * 16 + 8;
-            g_crate[k].hx = g_crate[k].x;
-            g_crate[k].hy = g_crate[k].y;
-            g_crate[k].gx = goal_x[k] * 16 + 8;
-            g_crate[k].gy = goal_y[k] * 16 + 8;
-            g_crate[k].secret = 0;
-            g_crate[k].on = 1;
-        }
-        g_ncrate = 3;
-        if (!r->visited) {
-            banner(tr("ALLINEA 3 CASSE", "LINE 3 CRATES"), 80);
-        }
-    } else if (g_deck < 15 && g_ncrate == 0 &&
-               (r->kind == K_START || (r->kind == K_COMBAT && r->dist <= 2)) &&
-               take_prop_cell(&tx, &ty, ax, ay)) {
+    if (g_deck < 15 && g_ncrate == 0 &&
+        (r->kind == K_START || (r->kind == K_COMBAT && r->dist <= 2)) &&
+        take_prop_cell(&tx, &ty, ax, ay)) {
         g_crate[0].x = tx * 16 + 8;
         g_crate[0].y = ty * 16 + 8;
         g_crate[0].hx = g_crate[0].x;
@@ -1619,32 +1612,103 @@ static void burst_barrel(int i) {
     queue_boom(x, y, 36);
 }
 
-/* Tre casse messe a mano puntano alle prime tre pedane.
-   Senza tre pedane la meta non è la casella di partenza. */
-static void bind_crate_pads(void) {
-    int pads_x[3], pads_y[3];
-    int n = 0;
-    int ty, tx, i;
-    if (g_ncrate < 3) {
-        return;
+static char room_cell(int id, int x, int y) {
+    int rx = id % MAP;
+    int ry = id / MAP;
+    int slot = g_art_i[rx][ry];
+    if (slot < ART_MAX && g_art_ok[slot]) {
+        return g_art[slot][y][x];
     }
-    for (ty = 0; ty < ROWS && n < 3; ty++) {
-        for (tx = 0; tx < COLS && n < 3; tx++) {
-            if (g_tiles[ty][tx] == TID_FLOOR_PAD) {
-                pads_x[n] = tx * 16 + 8;
-                pads_y[n] = ty * 16 + 8;
-                n++;
+    return TMPL[g_map[id].tmpl][y][x];
+}
+
+/* Prima riga di almeno tre pedane, in orizzontale e poi in verticale.
+   Le mete sono le prime tre di quella riga. */
+static int find_pad_run(int id, int gx[3], int gy[3]) {
+    int y, x, run;
+    for (y = 0; y < ROWS; y++) {
+        run = 0;
+        for (x = 0; x < COLS; x++) {
+            if (room_cell(id, x, y) == '+') {
+                run++;
+                if (run >= 3) {
+                    gx[0] = x - 2;
+                    gx[1] = x - 1;
+                    gx[2] = x;
+                    gy[0] = y;
+                    gy[1] = y;
+                    gy[2] = y;
+                    return 1;
+                }
+            } else {
+                run = 0;
             }
         }
     }
-    for (i = 0; i < 3; i++) {
-        if (n >= 3) {
-            g_crate[i].gx = pads_x[i];
-            g_crate[i].gy = pads_y[i];
-        } else {
+    for (x = 0; x < COLS; x++) {
+        run = 0;
+        for (y = 0; y < ROWS; y++) {
+            if (room_cell(id, x, y) == '+') {
+                run++;
+                if (run >= 3) {
+                    gy[0] = y - 2;
+                    gy[1] = y - 1;
+                    gy[2] = y;
+                    gx[0] = x;
+                    gx[1] = x;
+                    gx[2] = x;
+                    return 1;
+                }
+            } else {
+                run = 0;
+            }
+        }
+    }
+    return 0;
+}
+
+static int authored_crate_count(int id) {
+    int rx = id % MAP;
+    int ry = id / MAP;
+    int slot = g_art_i[rx][ry];
+    int n = 0;
+    int i;
+    if (slot >= ART_MAX || !g_act_on[slot]) {
+        return 0;
+    }
+    for (i = 0; i < g_act_n[slot]; i++) {
+        if (g_act_k[slot][i] == 7) {
+            n++;
+        }
+    }
+    return n;
+}
+
+/* Arma sulle zone 1, 16 e 31. Altrove un medkit. L'invulnerabilità la
+   assegna raise_zone, e solo alla stanza già prevista da questo premio. */
+static int align_prize(void) {
+    if (g_deck == 0 || g_deck == 15 || g_deck == 30) {
+        return 2;
+    }
+    return 1;
+}
+
+/* Tre casse messe in mappa puntano alle tre pedane in fila.
+   Senza quella riga la meta non è la casella di partenza. */
+static void bind_crate_pads(void) {
+    int gx[3], gy[3];
+    int i;
+    int id = ri(g_rx, g_ry);
+    if (g_ncrate < 3 || !find_pad_run(id, gx, gy)) {
+        for (i = 0; i < 3; i++) {
             g_crate[i].gx = -100;
             g_crate[i].gy = -100;
         }
+        return;
+    }
+    for (i = 0; i < 3; i++) {
+        g_crate[i].gx = gx[i] * 16 + 8;
+        g_crate[i].gy = gy[i] * 16 + 8;
     }
 }
 
@@ -1742,7 +1806,7 @@ static void spawn_population(void) {
     if (!g_rng) {
         g_rng = 1;
     }
-    if (slot < 18 && g_act_on[slot]) {
+    if (slot < ART_MAX && g_act_on[slot]) {
         int i;
         int enemies = 0;
         int picks = 0;
@@ -1764,7 +1828,8 @@ static void spawn_population(void) {
                             break;
                         }
                     }
-                } else if (k == 7 && g_ncrate < MAX_CRATE) {
+                } else if (k == 7 && g_ncrate < MAX_CRATE &&
+                           !(r->hatch && listed_hatch(slot, g_act_x[slot][i], g_act_y[slot][i]))) {
                     int c;
                     for (c = 0; c < MAX_CRATE; c++) {
                         if (!g_crate[c].on) {
@@ -1780,7 +1845,7 @@ static void spawn_population(void) {
                             break;
                         }
                     }
-                } else if (k >= 8 && picks < MAX_PICK) {
+                } else if (k >= 8 && k <= 17 && picks < MAX_PICK) {
                     int pk = PK_MED;
                     if (k == 9) {
                         pk = PK_SH;
@@ -1839,7 +1904,7 @@ static void spawn_population(void) {
         bind_crate_pads();
         return;
     }
-    if (r->kind == K_START) {
+    if (r->kind == K_START || r->kind == K_SECRET) {
         r->cleared = 1;
         r->looted = 1;
         return;
@@ -1925,8 +1990,37 @@ static void spawn_population(void) {
     }
 }
 
+static void bind_room_devices(void) {
+    int slot = g_art_i[g_rx][g_ry];
+    int i;
+    Room *r = &g_map[ri(g_rx, g_ry)];
+    g_btn_on = 0;
+    g_gate_kind = 0;
+    g_gate_open = 0;
+    g_gate_timer = 0;
+    if (slot >= ART_MAX || !g_act_on[slot]) {
+        return;
+    }
+    for (i = 0; i < g_act_n[slot]; i++) {
+        int k = g_act_k[slot][i];
+        if (k == AK_BUTTON) {
+            g_btn_on = 1;
+            g_btn_tx = g_act_x[slot][i];
+            g_btn_ty = g_act_y[slot][i];
+        } else if (k == AK_GATE || k == AK_TIMED) {
+            g_gate_kind = k == AK_TIMED ? 2 : 1;
+            g_gate_tx = g_act_x[slot][i];
+            g_gate_ty = g_act_y[slot][i];
+            if (g_gate_kind == 1 && r->gate) {
+                g_gate_open = 1;
+            }
+        }
+    }
+}
+
 static void enter_at(int x, int y, int travel, int breach) {
     int first;
+    g_hatch_hold = 0;
     g_rx = x;
     g_ry = y;
     first = !g_map[ri(x, y)].visited;
@@ -1947,11 +2041,12 @@ static void enter_at(int x, int y, int travel, int breach) {
         g_py = 112;
     }
     build_geometry();
+    spawn_population();
+    bind_room_devices();
     if (box_hit(g_px, g_py, 5, 6)) {
         g_px = 160;
         g_py = 112;
     }
-    spawn_population();
     g_map[ri(x, y)].visited = 1;
     if (breach && first) {
         g_slow = 14;
@@ -2120,11 +2215,10 @@ static void raise_zone(void) {
     {
         int loot = 0;
         int have;
-        int near = -1;
-        int near_d = 99;
         int ward = -1;
         int ward_d = -1;
         int id;
+        int pad_x[3], pad_y[3];
         for (id = 0; id < 64; id++) {
             g_map[id].trick = 0;
             if (g_map[id].on && g_map[id].kind == K_LOOT) {
@@ -2135,20 +2229,21 @@ static void raise_zone(void) {
             if (!g_map[id].on || g_map[id].kind != K_COMBAT || g_map[id].dist < 1) {
                 continue;
             }
-            if (g_map[id].dist < near_d) {
-                near_d = g_map[id].dist;
-                near = id;
-            }
             if (g_deck >= 16 && onpath[id] && g_map[id].dist < g_map[boss].dist && g_map[id].dist > ward_d) {
                 ward_d = g_map[id].dist;
                 ward = id;
             }
         }
-        if (ward >= 0) {
-            g_map[ward].trick = 3;
+        for (id = 0; id < 64; id++) {
+            if (!g_map[id].on) {
+                continue;
+            }
+            if (authored_crate_count(id) >= 3 && find_pad_run(id, pad_x, pad_y)) {
+                g_map[id].trick = (uint8_t)align_prize();
+            }
         }
-        if (near >= 0 && near != ward) {
-            g_map[near].trick = (g_deck == 0 || g_deck == 15 || g_deck == 30) ? 2 : 1;
+        if (ward >= 0 && g_map[ward].trick) {
+            g_map[ward].trick = 3;
         }
         have = loot;
         for (id = 0; id < 64; id++) {
@@ -2224,6 +2319,9 @@ static uint32_t read_u32(const char **ps) {
 }
 
 static int word_kind(const char *s) {
+    if (s[0] == 's' && s[1] == 'e') {
+        return K_SECRET;
+    }
     if (s[0] == 's') {
         return K_START;
     }
@@ -2525,6 +2623,8 @@ static void campaign_init(void) {
 static void load_zone(int index) {
     int i;
     int rooms = 0;
+    int plain = 0;
+    int hidden = 0;
     int seen = 0;
     int in_block = 0;
     int art_slot = -1;
@@ -2551,6 +2651,8 @@ static void load_zone(int index) {
         g_map[i].looted = 0;
         g_map[i].keyed = 0;
         g_map[i].trick = 0;
+        g_map[i].hatch = 0;
+        g_map[i].gate = 0;
         for (d = 0; d < 4; d++) {
             g_map[i].door[d] = D_NONE;
         }
@@ -2586,7 +2688,7 @@ static void load_zone(int index) {
         }
         if (line_exact(g_line, "actors")) {
             int closed = 0;
-            if (art_slot >= 0 && art_slot < 18) {
+            if (art_slot >= 0 && art_slot < ART_MAX) {
                 g_act_on[art_slot] = 1;
                 g_act_n[art_slot] = 0;
             }
@@ -2597,7 +2699,7 @@ static void load_zone(int index) {
                 static const char *const name[] = {
                     "grunt", "droid", "elite", "brute", "boss", "mine", "crate",
                     "med", "shield", "fusion", "yellow", "red", "key", "data",
-                    "scatter", "rail", "minigun"
+                    "scatter", "rail", "minigun", "hatch", "button", "gate", "timed"
                 };
                 if (line_exact(g_line, "endactors")) {
                     break;
@@ -2606,10 +2708,10 @@ static void load_zone(int index) {
                     closed = 1;
                     break;
                 }
-                if (art_slot < 0 || art_slot >= 18 || g_act_n[art_slot] >= ACT_MAX) {
+                if (art_slot < 0 || art_slot >= ART_MAX || g_act_n[art_slot] >= ACT_MAX) {
                     continue;
                 }
-                for (i = 0; i < 17; i++) {
+                for (i = 0; i < 21; i++) {
                     const char *w = name[i];
                     p = g_line;
                     while (*w && *p == *w) {
@@ -2629,7 +2731,8 @@ static void load_zone(int index) {
                     int has = 0;
                     static const uint8_t defv[] = {
                         0, 0, 0, 0, 0, 0, 0,
-                        35, 25, 12, 16, 1, 1, 1, 1, 1, 1
+                        35, 25, 12, 16, 1, 1, 1, 1, 1, 1,
+                        0, 0, 0, 0
                     };
                     while (*p == ' ') {
                         p++;
@@ -2672,11 +2775,12 @@ static void load_zone(int index) {
             const char *p = g_line + 6;
             g_start_x = read_num(&p);
             g_start_y = read_num(&p);
-        } else if (line_field(g_line, "room") && rooms < 18) {
+        } else if (line_field(g_line, "room")) {
             const char *p = g_line + 5;
             int x = read_num(&p);
             int y = read_num(&p);
             int kind, tmpl, dist, d;
+            int take;
             Room *r;
             while (*p == ' ') {
                 p++;
@@ -2690,7 +2794,17 @@ static void load_zone(int index) {
             while (*p == ' ') {
                 p++;
             }
-            if (inside(x, y)) {
+            take = inside(x, y) && rooms < ART_MAX;
+            if (take) {
+                if (kind == K_SECRET) {
+                    take = hidden == 0;
+                } else {
+                    take = plain < NORMAL_MAX;
+                }
+            }
+            if (!take) {
+                art_slot = -1;
+            } else {
                 r = &g_map[ri(x, y)];
                 r->on = 1;
                 r->kind = (uint8_t)kind;
@@ -2702,6 +2816,11 @@ static void load_zone(int index) {
                 g_art_i[x][y] = (uint8_t)rooms;
                 art_slot = rooms;
                 rooms++;
+                if (kind == K_SECRET) {
+                    hidden++;
+                } else {
+                    plain++;
+                }
             }
         }
     }
@@ -2710,12 +2829,13 @@ static void load_zone(int index) {
         g_start_x = 2;
         g_start_y = 5;
     }
+    g_back_ok = 0;
     g_map[ri(g_start_x, g_start_y)].visited = 1;
     g_map[ri(g_start_x, g_start_y)].cleared = 1;
     g_map[ri(g_start_x, g_start_y)].looted = 1;
     if (inside(g_start_x, g_start_y)) {
         int slot = g_art_i[g_start_x][g_start_y];
-        if (slot < 18 && g_act_on[slot]) {
+        if (slot < ART_MAX && g_act_on[slot]) {
             int n;
             int foe = 0;
             g_map[ri(g_start_x, g_start_y)].looted = 0;
@@ -3959,6 +4079,159 @@ static void check_align(void) {
     grant_trick(r->trick);
 }
 
+static int hatch_hidden(int tx, int ty) {
+    int i;
+    if (crate_covers(tx, ty)) {
+        return 1;
+    }
+    for (i = 0; i < MAX_BAR; i++) {
+        if (g_bar[i].on && (g_bar[i].x >> 4) == tx && (g_bar[i].y >> 4) == ty) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void note_hatch_open(void) {
+    int slot = g_art_i[g_rx][g_ry];
+    int i;
+    if (slot >= ART_MAX || !g_act_on[slot]) {
+        return;
+    }
+    for (i = 0; i < g_act_n[slot]; i++) {
+        if (g_act_k[slot][i] == AK_HATCH &&
+            !hatch_hidden(g_act_x[slot][i], g_act_y[slot][i])) {
+            g_map[ri(g_rx, g_ry)].hatch = 1;
+        }
+    }
+}
+
+static int hatch_in_room(int id, int *tx, int *ty) {
+    int slot;
+    int i;
+    if (id < 0 || id >= 64) {
+        return 0;
+    }
+    slot = g_art_i[id % MAP][id / MAP];
+    if (slot >= ART_MAX || !g_act_on[slot]) {
+        return 0;
+    }
+    for (i = 0; i < g_act_n[slot]; i++) {
+        if (g_act_k[slot][i] == AK_HATCH) {
+            *tx = g_act_x[slot][i];
+            *ty = g_act_y[slot][i];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void enter_hatch(int x, int y, int tx, int ty) {
+    enter_at(x, y, -1, 1);
+    g_px = tx * 16 + 8;
+    g_py = ty * 16 + 8;
+    g_hatch_hold = 1;
+    g_hatch_hold_tx = tx;
+    g_hatch_hold_ty = ty;
+    if (g_map[ri(x, y)].kind == K_SECRET) {
+        banner(tr("SEGRETO", "SECRET"), 50);
+    }
+}
+
+static int try_hatch(void) {
+    int slot = g_art_i[g_rx][g_ry];
+    int i;
+    int tx = g_px >> 4;
+    int ty = g_py >> 4;
+    int hx, hy, dest;
+    if (g_hatch_hold) {
+        if (tx == g_hatch_hold_tx && ty == g_hatch_hold_ty) {
+            return 0;
+        }
+        g_hatch_hold = 0;
+    }
+    if (slot >= ART_MAX || !g_act_on[slot]) {
+        return 0;
+    }
+    for (i = 0; i < g_act_n[slot]; i++) {
+        if (g_act_k[slot][i] == AK_HATCH && g_act_x[slot][i] == tx && g_act_y[slot][i] == ty) {
+            break;
+        }
+    }
+    if (i >= g_act_n[slot] || hatch_hidden(tx, ty)) {
+        return 0;
+    }
+    g_map[ri(g_rx, g_ry)].hatch = 1;
+    if (g_map[ri(g_rx, g_ry)].kind == K_SECRET) {
+        if (!g_back_ok) {
+            return 0;
+        }
+        enter_hatch(g_back_x, g_back_y, g_back_tx, g_back_ty);
+        return 1;
+    }
+    dest = -1;
+    hx = 0;
+    hy = 0;
+    for (i = 0; i < 64; i++) {
+        if (g_map[i].on && g_map[i].kind == K_SECRET && hatch_in_room(i, &hx, &hy)) {
+            dest = i;
+            break;
+        }
+    }
+    if (dest < 0) {
+        return 0;
+    }
+    g_back_ok = 1;
+    g_back_x = g_rx;
+    g_back_y = g_ry;
+    g_back_tx = tx;
+    g_back_ty = ty;
+    enter_hatch(dest % MAP, dest / MAP, hx, hy);
+    return 1;
+}
+
+/* 1 se il giocatore è sul pulsante. X lo preme; camminarci non basta. */
+static int press_button(void) {
+    int tx = g_px >> 4;
+    int ty = g_py >> 4;
+    if (!g_btn_on || tx != g_btn_tx || ty != g_btn_ty) {
+        return 0;
+    }
+    if (!g_gate_kind || (g_gate_kind == 1 && g_gate_open)) {
+        return 1;
+    }
+    g_gate_open = 1;
+    if (g_gate_kind == 1) {
+        g_map[ri(g_rx, g_ry)].gate = 1;
+        banner(tr("APERTO", "OPEN"), 40);
+    } else {
+        g_gate_timer = 15 * 1000 / FRAME;
+        banner(tr("15 SECONDI", "15 SECONDS"), 40);
+    }
+    sfx(SFX_DOOR);
+    return 1;
+}
+
+static void tick_gate(void) {
+    if (g_gate_kind != 2 || !g_gate_open) {
+        return;
+    }
+    if (g_gate_timer > 0) {
+        g_gate_timer--;
+    }
+    if (g_gate_timer > 0) {
+        return;
+    }
+    if ((g_px >> 4) == g_gate_tx && (g_py >> 4) == g_gate_ty) {
+        return;
+    }
+    if (crate_covers(g_gate_tx, g_gate_ty)) {
+        return;
+    }
+    g_gate_open = 0;
+    banner(tr("CHIUSO", "CLOSED"), 30);
+}
+
 static void sim_world(const lippus_pad_t *pad) {
     int hx = pad_held(pad, LIPPUS_RIGHT) - pad_held(pad, LIPPUS_LEFT);
     int hy = pad_held(pad, LIPPUS_DOWN) - pad_held(pad, LIPPUS_UP);
@@ -3989,6 +4262,12 @@ static void sim_world(const lippus_pad_t *pad) {
         }
         check_align();
     }
+    note_hatch_open();
+    tick_gate();
+    if (try_hatch()) {
+        g_tick++;
+        return;
+    }
     door = stood_door();
     if (door >= 0) {
         int go = (door == 0 && hy < 0) || (door == 2 && hy > 0) || (door == 3 && hx < 0) ||
@@ -4006,11 +4285,13 @@ static void sim_world(const lippus_pad_t *pad) {
         }
     }
     if (g_edge & LIPPUS_X) {
-        d = nearest_door();
-        if (d >= 0) {
-            use_door(d);
-        } else {
-            try_vent();
+        if (!press_button()) {
+            d = nearest_door();
+            if (d >= 0) {
+                use_door(d);
+            } else {
+                try_vent();
+            }
         }
     }
     if (g_edge & LIPPUS_CLICK) {
@@ -4165,7 +4446,14 @@ static int capture_save(int slot) {
         bit_set(s->cleared, i, g_map[i].cleared);
         bit_set(s->looted, i, g_map[i].looted);
         bit_set(s->keyed, i, g_map[i].keyed);
+        bit_set(s->hatch, i, g_map[i].hatch);
+        bit_set(s->gate, i, g_map[i].gate);
     }
+    s->back_ok = (uint8_t)g_back_ok;
+    s->back_x = (uint8_t)g_back_x;
+    s->back_y = (uint8_t)g_back_y;
+    s->back_tx = (uint8_t)g_back_tx;
+    s->back_ty = (uint8_t)g_back_ty;
     s->pick_n = 0;
     for (i = 0; i < 6; i++) {
         if (!g_pick[i].on || s->pick_n >= 6) {
@@ -4197,7 +4485,14 @@ static void apply_save(int slot) {
         g_map[i].cleared = (uint8_t)bit_get(s->cleared, i);
         g_map[i].looted = (uint8_t)bit_get(s->looted, i);
         g_map[i].keyed = (uint8_t)bit_get(s->keyed, i);
+        g_map[i].hatch = (uint8_t)bit_get(s->hatch, i);
+        g_map[i].gate = (uint8_t)bit_get(s->gate, i);
     }
+    g_back_ok = s->back_ok;
+    g_back_x = s->back_x;
+    g_back_y = s->back_y;
+    g_back_tx = s->back_tx;
+    g_back_ty = s->back_ty;
     g_rx = s->rx;
     g_ry = s->ry;
     if (!inside(g_rx, g_ry) || !g_map[ri(g_rx, g_ry)].on) {
@@ -4227,13 +4522,19 @@ static void apply_save(int slot) {
     g_boss_down = 0;
     g_edge = 0;
     build_geometry();
+    spawn_population();
+    bind_room_devices();
     g_px = s->px;
     g_py = s->py;
     if (box_hit(g_px, g_py, 5, 6)) {
         g_px = 160;
         g_py = 112;
     }
-    spawn_population();
+    if (listed_hatch(g_art_i[g_rx][g_ry], g_px >> 4, g_py >> 4)) {
+        g_hatch_hold = 1;
+        g_hatch_hold_tx = g_px >> 4;
+        g_hatch_hold_ty = g_py >> 4;
+    }
     for (i = 0; i < MAX_PICK; i++) {
         g_pick[i].on = 0;
     }
@@ -4512,7 +4813,7 @@ static void draw_map(int x, int y, int scale) {
             int id = ri(rx, ry);
             int col = -1;
             int known, near, d;
-            if (!g_map[id].on) {
+            if (!g_map[id].on || (g_map[id].kind == K_SECRET && (rx != g_rx || ry != g_ry))) {
                 continue;
             }
             known = g_map[id].visited;
@@ -4594,6 +4895,44 @@ static void draw_world(void) {
         if (g_crate[i].on) {
             tile_at(g_crate[i].x - 8, g_crate[i].y - 8, TID_CRATE_COVER);
             crate_edge(g_crate[i].x - 8, g_crate[i].y - 8, COL_BATTERY_GOLD);
+        }
+    }
+    {
+        int slot = g_art_i[g_rx][g_ry];
+        if (slot < ART_MAX && g_act_on[slot]) {
+            for (i = 0; i < g_act_n[slot]; i++) {
+                int hx, hy;
+                if (g_act_k[slot][i] != AK_HATCH) {
+                    continue;
+                }
+                hx = g_act_x[slot][i];
+                hy = g_act_y[slot][i];
+                if (!hatch_hidden(hx, hy)) {
+                    int x = hx * 16 + g_sox;
+                    int y = hy * 16 + g_soy;
+                    gfx_fill_rect(x + 2, y + 2, 12, 12, C(COL_HULL_DARK));
+                    gfx_fill_rect(x + 5, y + 5, 6, 6, C(COL_SHIELD_BLUE));
+                }
+            }
+        }
+    }
+    if (g_btn_on) {
+        int x = g_btn_tx * 16 + g_sox;
+        int y = g_btn_ty * 16 + g_soy;
+        gfx_fill_rect(x + 1, y + 1, 14, 14, C(COL_HULL_DARK));
+        gfx_fill_rect(x + 3, y + 3, 10, 10, C(COL_AMBER_DARK));
+        gfx_fill_rect(x + 4, y + 4, 8, 8, C(COL_BATTERY_GOLD));
+        gfx_fill_rect(x + 5, y + 5, 3, 3, C(COL_SPARK_YELLOW));
+    }
+    if (g_gate_kind) {
+        int x = g_gate_tx * 16 + g_sox;
+        int y = g_gate_ty * 16 + g_soy;
+        if (g_gate_open) {
+            gfx_fill_rect(x + 2, y + 7, 12, 2, C(COL_ICE_GLOW));
+        } else {
+            gfx_fill_rect(x + 2, y + 2, 12, 12, C(COL_HULL_DARK));
+            gfx_fill_rect(x + 3, y + 4, 10, 2, C(COL_LASER_RED));
+            gfx_fill_rect(x + 3, y + 10, 10, 2, C(COL_LASER_RED));
         }
     }
     for (i = 0; i < g_ncrush; i++) {

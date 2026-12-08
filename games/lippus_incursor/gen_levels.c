@@ -341,7 +341,7 @@ static void write_spec(FILE *f) {
     fprintf(f, "#   o porta aperta\n");
     fprintf(f, "# La porta va scritta uguale dall'altro lato.\n");
     fprintf(f, "# Servono una stanza start, una key e una boss.\n");
-    fprintf(f, "# Al massimo 18 stanze per zona, al massimo 64 zone.\n");
+    fprintf(f, "# Al massimo 18 stanze normali per zona, piu' una nascosta, al massimo 64 zone.\n");
     fprintf(f, "\n");
 }
 

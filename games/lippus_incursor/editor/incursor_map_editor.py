@@ -20,13 +20,14 @@ GAME = HERE.parent
 MAPS = GAME / "sd" / "GAMES" / "INCURSOR"
 STOCK = GAME / "levels" / "campaign.txt"
 
-KINDS = ("combat", "start", "key", "boss", "loot")
+KINDS = ("combat", "start", "key", "boss", "loot", "secret")
 KIND_IT = {
     "combat": "combattimento",
     "start": "partenza",
     "key": "chiave",
     "boss": "boss",
     "loot": "segreta",
+    "secret": "nascosta",
 }
 KIND_COLOR = {
     "combat": "#3d4c63",
@@ -34,7 +35,9 @@ KIND_COLOR = {
     "key": "#8a6a12",
     "boss": "#7a2430",
     "loot": "#145e66",
+    "secret": "#5b3a8c",
 }
+KIND_MARK = {"secret": "N"}
 DOOR_COLOR = {".": "", "c": "#e2b340", "l": "#e23b4a", "o": "#3ddc97"}
 DOOR_CYCLE = ".clo"
 DOOR_WORD = {"c": "chiusa", "l": "bloccata", "o": "aperta"}
@@ -315,6 +318,10 @@ ACTOR_SPRITE = {
     "scatter": "ICON_WEP_SCATTERGUN",
     "rail": "ICON_WEP_RAILGUN",
     "minigun": "ICON_WEP_MINIGUN",
+    "hatch": "TILE_DOOR_OPEN",
+    "button": "TILE_FLOOR_PLATE",
+    "gate": "TILE_DOOR_LOCKED",
+    "timed": "TILE_DOOR_CLOSED",
 }
 CRATE_FIXED_EDGE = "#6aa6ff"
 CRATE_PUSH_EDGE = "#e2b340"
@@ -341,6 +348,10 @@ ACTOR_HELP = {
     "scatter": "Arma scatter.",
     "rail": "Arma rail.",
     "minigun": "Arma minigun.",
+    "hatch": "Passaggio segreto. Sotto una cassa o un barile, porta alla stanza nascosta.",
+    "button": "Pulsante. Sulla sua casella, X apre il passaggio della stanza.",
+    "gate": "Passaggio fisso. Chiuso è un muro; dopo il pulsante resta aperto.",
+    "timed": "Passaggio a tempo. Il pulsante lo apre per 15 secondi.",
 }
 
 
@@ -387,7 +398,13 @@ ACTORS = (
     ("scatter", "scatter", "#7ec8ff", "1", 1),
     ("rail", "rail", "#ffe14a", "2", 1),
     ("minigun", "minigun", "#ff9a3c", "3", 1),
+    ("hatch", "passaggio segreto", "#7a4dff", "h", 0),
+    ("button", "pulsante", "#e6c84a", "p", 0),
+    ("gate", "passaggio fisso", "#3ddc97", "o", 0),
+    ("timed", "passaggio a tempo", "#4aa3ff", "t", 0),
 )
+BARREL_CHARS = "BHEM"
+PASSAGE_KINDS = ("gate", "timed")
 ACTOR_BY = {row[0]: row for row in ACTORS}
 ENEMY_NAMES = {"grunt", "droid", "elite", "brute", "boss"}
 PICK_NAMES = {"med", "shield", "fusion", "yellow", "red", "key", "data", "scatter", "rail", "minigun"}
@@ -407,6 +424,12 @@ def actor_limit(room, kind):
         return "Al massimo 4 mine"
     if kind == "crate" and crates >= 3:
         return "Al massimo 3 casse da spingere"
+    if kind == "hatch" and sum(1 for a in room.actors if a["kind"] == "hatch") >= 1:
+        return "Un solo passaggio segreto per stanza"
+    if kind == "button" and sum(1 for a in room.actors if a["kind"] == "button") >= 1:
+        return "Un solo pulsante per stanza"
+    if kind in PASSAGE_KINDS and sum(1 for a in room.actors if a["kind"] in PASSAGE_KINDS) >= 1:
+        return "Un solo passaggio a pulsante per stanza"
     if kind in PICK_NAMES and picks >= 6:
         return "Al massimo 6 oggetti raccolti"
     return None
@@ -540,12 +563,20 @@ def recompute(zone):
         room.dist = dist.get(key, 0)
 
 
+def normal_count(zone):
+    return sum(1 for room in zone.rooms.values() if room.kind != "secret")
+
+
+def secret_count(zone):
+    return sum(1 for room in zone.rooms.values() if room.kind == "secret")
+
+
 def zone_errors(zone, index):
     err = []
     label = zone.name or ("zona %d" % (index + 1))
     counts = {k: 0 for k in KINDS}
-    if len(zone.rooms) > 18:
-        err.append("%s: piu' di 18 stanze" % label)
+    if normal_count(zone) > 18:
+        err.append("%s: piu' di 18 stanze normali" % label)
     if len(zone.rooms) < 1:
         err.append("%s: nessuna stanza" % label)
     for room in zone.rooms.values():
@@ -585,6 +616,38 @@ def zone_errors(zone, index):
             err.append("%s: metti una chiave nella stanza chiave" % label)
         if room.kind == "boss" and "boss" not in names:
             err.append("%s: metti il boss nella stanza del boss" % label)
+    secrets = [r for r in zone.rooms.values() if r.kind == "secret"]
+    outside = False
+    if len(secrets) > 1:
+        err.append("%s: una sola stanza nascosta" % label)
+    for room in zone.rooms.values():
+        hatches = [a for a in room.actors if a["kind"] == "hatch"]
+        buttons = [a for a in room.actors if a["kind"] == "button"]
+        passages = [a for a in room.actors if a["kind"] in PASSAGE_KINDS]
+        where = "%s %d,%d" % (label, room.x, room.y)
+        if len(hatches) > 1:
+            err.append("%s: un solo passaggio segreto" % where)
+        if len(buttons) > 1:
+            err.append("%s: un solo pulsante" % where)
+        if len(passages) > 1:
+            err.append("%s: un solo passaggio a pulsante" % where)
+        if bool(buttons) != bool(passages):
+            err.append("%s: pulsante e passaggio vanno insieme" % where)
+        if room.kind == "secret":
+            if any(d != "." for d in room.doors):
+                err.append("%s: la stanza nascosta non ha porte" % where)
+            if len(hatches) != 1:
+                err.append("%s: serve il passaggio segreto di ritorno" % where)
+            elif hatch_covered(room, hatches[0]):
+                err.append("%s: il ritorno non va coperto" % where)
+        elif hatches:
+            outside = True
+            if not hatch_covered(room, hatches[0]):
+                err.append("%s: copri il passaggio segreto con una cassa o un barile" % where)
+    if outside and not secrets:
+        err.append("%s: manca la stanza nascosta" % label)
+    if secrets and not outside:
+        err.append("%s: la stanza nascosta non ha un ingresso" % label)
     return err
 
 
@@ -802,12 +865,40 @@ def set_door(zone, room, direction, char):
         other.doors[OPP[direction]] = char
 
 
+def cell_free_for(room, kind, x, y, ignore=None):
+    ch = room.grid[y][x]
+    others = [a for a in room.actors if a is not ignore and a["x"] == x and a["y"] == y]
+    if kind == "hatch":
+        if ch not in "." + BARREL_CHARS:
+            return False
+        return len(others) <= 1 and all(a["kind"] == "crate" for a in others)
+    if kind == "crate":
+        if ch != ".":
+            return False
+        return len(others) <= 1 and all(a["kind"] == "hatch" for a in others)
+    return ch == "." and not others
+
+
+def hatch_covered(room, actor):
+    if room.grid[actor["y"]][actor["x"]] in BARREL_CHARS:
+        return True
+    return any(
+        a["kind"] == "crate" and a["x"] == actor["x"] and a["y"] == actor["y"] for a in room.actors
+    )
+
+
 def set_kind(zone, room, kind):
-    if kind in ("start", "key", "boss"):
+    if room.kind == "secret" and kind != "secret" and normal_count(zone) >= 18:
+        return False
+    if kind in ("start", "key", "boss", "secret"):
         for other in zone.rooms.values():
             if other is not room and other.kind == kind:
                 other.kind = "combat"
+    if kind == "secret":
+        for d in range(4):
+            set_door(zone, room, d, ".")
     room.kind = kind
+    return True
 
 
 def selftest():
@@ -861,6 +952,60 @@ end
     assert any("chiave" in e for e in errs)
     assert any("boss" in e for e in errs)
     assert zone_errors(blank_zone(1), 0) == []
+    hidden = blank_zone(2)
+    entrance = hidden.at(2, 5)
+    entrance.manual = True
+    entrance.grid = [row[:20] for row in entrance.grid]
+    row = list(entrance.grid[8])
+    row[4] = "B"
+    entrance.grid[8] = "".join(row)
+    entrance.actors = [{"kind": "hatch", "x": 4, "y": 8, "val": 0}]
+    secret = Room(1, 1, "secret", 0, 0)
+    secret.manual = True
+    secret.actors = [
+        {"kind": "hatch", "x": 10, "y": 7, "val": 0},
+        {"kind": "button", "x": 8, "y": 6, "val": 0},
+        {"kind": "timed", "x": 12, "y": 6, "val": 0},
+    ]
+    hidden.rooms[(1, 1)] = secret
+    assert zone_errors(hidden, 1) == []
+    pak2 = Pak(1, "PROVA")
+    pak2.zones = [hidden]
+    back = parse_limap(limap_text(pak2))
+    got = back.zones[0].at(1, 1)
+    assert got.kind == "secret"
+    assert {a["kind"] for a in got.actors} == {"hatch", "button", "timed"}
+    assert back.zones[0].at(2, 5).actors[0]["kind"] == "hatch"
+    bare = blank_zone(3)
+    bare.at(2, 5).actors = [{"kind": "hatch", "x": 3, "y": 3, "val": 0}]
+    bare.at(2, 5).manual = True
+    assert any("barile" in e or "cassa" in e for e in zone_errors(bare, 2))
+    capped = Zone("PIENA", 1, 1, 1)
+    for i in range(18):
+        x, y = i % 8, i // 8
+        kind = "combat"
+        if i == 0:
+            kind = "start"
+        elif i == 1:
+            kind = "key"
+        elif i == 2:
+            kind = "boss"
+        capped.rooms[(x, y)] = Room(x, y, kind, 0, 0)
+    assert not any("18" in e for e in zone_errors(capped, 0))
+    capped.rooms[(2, 3)] = Room(2, 3, "combat", 0, 0)
+    assert any("normali" in e for e in zone_errors(capped, 0))
+    del capped.rooms[(2, 3)]
+    extra = Room(4, 4, "secret", 0, 0)
+    capped.rooms[(4, 4)] = extra
+    assert not any("18" in e or "normali" in e for e in zone_errors(capped, 0))
+    capped.rooms[(5, 5)] = Room(5, 5, "secret", 0, 0)
+    assert any("nascosta" in e for e in zone_errors(capped, 0))
+    del capped.rooms[(5, 5)]
+    assert set_kind(capped, extra, "combat") is False
+    assert extra.kind == "secret"
+    del capped.rooms[(3, 0)]
+    assert set_kind(capped, extra, "loot") is True
+    assert extra.kind == "loot"
     import tempfile
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -872,6 +1017,10 @@ end
     assert "SPR_ENEMY_GRUNT_E_0" in ART
     assert len(ART["SPR_DROP_MEDKIT"]) == 16
     assert len(PALETTE) >= 32
+    for kind, _label, _col, _mark, _val in ACTORS:
+        sprite = ACTOR_SPRITE.get(kind, "TILE_FLOOR_PLATE")
+        assert sprite in ART, "%s -> %s" % (kind, sprite)
+        assert kind in ACTOR_HELP
     print("ok")
 
 
@@ -1612,11 +1761,20 @@ def main():
             acts.pack(anchor="w")
             self.actor_buttons = {}
             for i, (kind, label, _col, _mark, _val) in enumerate(ACTORS):
-                b = self._sprite_button(
-                    acts, ACTOR_SPRITE[kind], ACTOR_HELP.get(kind, label),
-                    lambda k=kind, name=label: self.pick_actor(k, name),
-                    CRATE_PUSH_EDGE if kind == "crate" else None,
-                )
+                sprite = ACTOR_SPRITE.get(kind, "TILE_FLOOR_PLATE")
+                if sprite not in ART:
+                    sprite = "TILE_FLOOR_PLATE"
+                if kind == "button":
+                    b = self._icon_swatch(
+                        acts, self._button_icon(32), ACTOR_HELP.get(kind, label),
+                        lambda k=kind, name=label: self.pick_actor(k, name),
+                    )
+                else:
+                    b = self._sprite_button(
+                        acts, sprite, ACTOR_HELP.get(kind, label),
+                        lambda k=kind, name=label: self.pick_actor(k, name),
+                        CRATE_PUSH_EDGE if kind == "crate" else None,
+                    )
                 b.grid(row=i // 5, column=i % 5, padx=1, pady=1)
                 self.actor_buttons[kind] = (b, label)
             self.manual_var = tk.IntVar(value=0)
@@ -1710,6 +1868,33 @@ def main():
             out.put(color, to=(0, 0, t, h))
             out.put(color, to=(w - t, 0, w, h))
             return out
+
+        def _button_icon(self, size):
+            img = tk.PhotoImage(width=size, height=size)
+            img.put("#242b38", to=(0, 0, size, size))
+            m = max(2, size // 10)
+            img.put("#141820", to=(m, m, size - m, size - m))
+            inner = m + max(2, size // 12)
+            img.put("#8a5a12", to=(inner, inner, size - inner, size - inner))
+            cap = inner + max(1, size // 16)
+            img.put("#e6c84a", to=(cap, cap, size - cap, size - cap))
+            hi = cap + max(1, size // 10)
+            img.put("#fff1a8", to=(hi, hi, hi + max(2, size // 8), hi + max(2, size // 8)))
+            return img
+
+        def _icon_swatch(self, parent, img, help_text, command):
+            button = tk.Button(
+                parent,
+                image=img,
+                command=command,
+                bg="#0c0e13",
+                relief="flat",
+                padx=1,
+                pady=1,
+            )
+            button._img = img
+            self._tip_bind(button, help_text)
+            return button
 
         def _sprite_button(self, parent, sprite, help_text, command, edge=None):
             img = self._photo(sprite, 32, edge)
@@ -2024,7 +2209,14 @@ def main():
             if zone is None or room is None:
                 return
             self._begin([room])
-            set_kind(zone, room, self.kind.get())
+            if not set_kind(zone, room, self.kind.get()):
+                self._pending = None
+                self.kind.set(room.kind)
+                self._set_status(
+                    "Con 18 stanze normali la nascosta resta nascosta. "
+                    "Elimina una stanza normale, poi cambia il tipo."
+                )
+                return
             self._commit()
             self.draw_grid()
             self.show_errors()
@@ -2246,11 +2438,15 @@ def main():
                 self._filling_val = False
 
         def _actor_at(self, room, x, y):
-            found = None
+            hatch = None
+            other = None
             for actor in room.actors:
                 if actor["x"] == x and actor["y"] == y:
-                    found = actor
-            return found
+                    if actor["kind"] == "hatch":
+                        hatch = actor
+                    else:
+                        other = actor
+            return other or hatch
 
         def _select_actor(self, actor):
             self.picked = actor
@@ -2347,6 +2543,11 @@ def main():
                     self.picked = actor
                     self.remove_selected()
                     return
+                if self.tool[0] == "act" and cell_free_for(room, self.tool[1], x, y):
+                    self._begin([room])
+                    self.place_actor(x, y)
+                    self._commit()
+                    return
                 self.tile_sel = None
                 self._drag = "move"
                 self._begin([room])
@@ -2400,9 +2601,11 @@ def main():
             sx, sy = self.tile_sel
             if (x, y) == (sx, sy):
                 return
-            if self._occupied(room, x, y)[0] != "empty":
-                return
             ch = room.grid[sy][sx]
+            actors = [a for a in room.actors if a["x"] == x and a["y"] == y]
+            hatch_only = bool(actors) and all(a["kind"] == "hatch" for a in actors)
+            if self._occupied(room, x, y)[0] != "empty" and not (ch in BARREL_CHARS and hatch_only):
+                return
             self._set_tile(room, sx, sy, ".")
             self._set_tile(room, x, y, ch)
             self.tile_sel = (x, y)
@@ -2421,7 +2624,7 @@ def main():
             x, y = cell
             if (x, y) == (self.picked["x"], self.picked["y"]):
                 return
-            if self._occupied(room, x, y)[0] != "empty":
+            if not cell_free_for(room, self.picked["kind"], x, y, self.picked):
                 return
             self.picked["x"] = x
             self.picked["y"] = y
@@ -2435,7 +2638,11 @@ def main():
             if cell is None:
                 return
             x, y = cell
-            if self._occupied(room, x, y)[0] != "empty":
+            actors = [a for a in room.actors if a["x"] == x and a["y"] == y]
+            hatch_only = bool(actors) and all(a["kind"] == "hatch" for a in actors)
+            if self._occupied(room, x, y)[0] != "empty" and not (
+                self.brush in BARREL_CHARS and hatch_only
+            ):
                 return
             if room.grid[y][x] == self.brush:
                 return
@@ -2465,6 +2672,10 @@ def main():
             door = self._exit_at(x, y)
             if actor is not None:
                 text = ACTOR_HELP.get(actor["kind"], actor["kind"])
+                if actor["kind"] != "hatch" and any(
+                    a["kind"] == "hatch" and a["x"] == x and a["y"] == y for a in room.actors
+                ):
+                    text += " Copre un passaggio segreto."
             elif door is not None and room.doors[door] in DOOR_WORD:
                 text = "Uscita %s, %s" % (DOOR_SIDE[door], DOOR_WORD[room.doors[door]])
             else:
@@ -2478,13 +2689,16 @@ def main():
             room = self.selected_room()
             if room is None:
                 return
-            if room.grid[y][x] != ".":
-                self.tile_sel = (x, y)
-                self.picked = None
-                self.draw_actors(room)
-                self._set_status("Qui c'è già un elemento. Trascinalo per spostarlo.")
-                return
             kind = self.tool[1]
+            if not cell_free_for(room, kind, x, y):
+                if room.grid[y][x] != ".":
+                    self.tile_sel = (x, y)
+                    self.picked = None
+                    self.draw_actors(room)
+                    self._set_status("Qui c'è già un elemento. Trascinalo per spostarlo.")
+                else:
+                    self._set_status("Qui c'è già un elemento.")
+                return
             limit = actor_limit(room, kind)
             if limit:
                 self._set_status(limit)
@@ -2532,15 +2746,40 @@ def main():
                 self.show_zone()
                 return
             if room is None:
-                if len(zone.rooms) >= 18:
-                    self._set_status("Una zona tiene al massimo 18 stanze")
+                normal = normal_count(zone)
+                hidden = secret_count(zone)
+                if normal >= 18 and hidden:
+                    self._set_status(
+                        "Zona piena: 18 stanze normali + 1 nascosta. "
+                        "Elimina una stanza, poi clicca una casella vuota."
+                    )
+                    messagebox.showinfo(
+                        "Zona piena",
+                        "Questa zona ha già 18 stanze normali + 1 nascosta, il massimo.\n\n"
+                        "Clicca il centro di una stanza che puoi togliere, "
+                        "premi Elimina stanza, poi clicca il centro di una casella vuota.",
+                    )
                     return
-                zone.rooms[(gx, gy)] = Room(gx, gy, "combat", 0, 0)
-                for d in range(4):
-                    other = zone.at(gx + DX[d], gy + DY[d])
-                    if other and other.doors[OPP[d]] != ".":
-                        zone.rooms[(gx, gy)].doors[d] = other.doors[OPP[d]]
-                self.undo_stack.append([self._absent(self.pak_i, self.index, gx, gy)])
+                kind = "secret" if normal >= 18 else "combat"
+                new = Room(gx, gy, kind, 0, 0)
+                zone.rooms[(gx, gy)] = new
+                undo = []
+                if kind == "secret":
+                    for d in range(4):
+                        other = zone.at(gx + DX[d], gy + DY[d])
+                        if other:
+                            undo.append(self._dump(other))
+                    set_kind(zone, new, "secret")
+                    self._set_status(
+                        "Stanza nascosta aggiunta: è lo spazio oltre le 18 stanze normali."
+                    )
+                else:
+                    for d in range(4):
+                        other = zone.at(gx + DX[d], gy + DY[d])
+                        if other and other.doors[OPP[d]] != ".":
+                            new.doors[d] = other.doors[OPP[d]]
+                undo.append(self._absent(self.pak_i, self.index, gx, gy))
+                self.undo_stack.append(undo)
                 self.redo_stack.clear()
             self.sel = (gx, gy)
             self.open_room()
@@ -2599,7 +2838,7 @@ def main():
                     c.create_text(
                         x0 + cell / 2,
                         y0 + cell / 2 - 6,
-                        text=room.kind[:1].upper(),
+                        text=KIND_MARK.get(room.kind, room.kind[:1].upper()),
                         fill="#f4f1ea",
                         font=("Helvetica", 13, "bold"),
                     )
@@ -2705,13 +2944,56 @@ def main():
             tile = self.room_tile
             self._hit = {}
             self._actor_refs = []
-            for actor in room.actors:
-                edge = CRATE_PUSH_EDGE if actor["kind"] == "crate" else None
-                img = self._photo(ACTOR_SPRITE.get(actor["kind"], "TILE_FLOOR_PLATE"), tile, edge)
-                self._actor_refs.append(img)
-                cx = actor["x"] * tile + tile // 2
-                cy = actor["y"] * tile + tile // 2
-                item = p.create_image(cx, cy, image=img, tags="act")
+            ordered = sorted(room.actors, key=lambda a: a["kind"] == "hatch")
+            for actor in ordered:
+                x0 = actor["x"] * tile
+                y0 = actor["y"] * tile
+                if actor["kind"] == "hatch":
+                    covered = hatch_covered(room, actor)
+                    if covered:
+                        item = p.create_polygon(
+                            x0 + 2, y0 + 2, x0 + 12, y0 + 2, x0 + 2, y0 + 12,
+                            fill="#7a4dff", outline="#ffffff", tags="act",
+                        )
+                    else:
+                        item = p.create_rectangle(
+                            x0 + 6, y0 + 6, x0 + tile - 6, y0 + tile - 6,
+                            fill="#2a1848", outline="#c9b6ff", width=3, tags="act",
+                        )
+                elif actor["kind"] == "button":
+                    item = p.create_rectangle(
+                        x0 + 4, y0 + 4, x0 + tile - 4, y0 + tile - 4,
+                        fill="#141820", outline="#141820", tags="act",
+                    )
+                    p.create_oval(
+                        x0 + 8, y0 + 8, x0 + tile - 8, y0 + tile - 8,
+                        fill="#e6c84a", outline="#8a5a12", width=3, tags="act",
+                    )
+                    p.create_oval(
+                        x0 + 12, y0 + 12, x0 + 18, y0 + 18,
+                        fill="#fff1a8", outline="#fff1a8", tags="act",
+                    )
+                elif actor["kind"] in PASSAGE_KINDS:
+                    col = "#3ddc97" if actor["kind"] == "gate" else "#4aa3ff"
+                    item = p.create_rectangle(
+                        x0 + 4, y0 + 4, x0 + tile - 4, y0 + tile - 4,
+                        outline=col, width=3, tags="act",
+                    )
+                    p.create_line(x0 + 8, y0 + 10, x0 + tile - 8, y0 + 10, fill=col, width=2, tags="act")
+                    p.create_line(x0 + 8, y0 + tile - 10, x0 + tile - 8, y0 + tile - 10, fill=col, width=2, tags="act")
+                else:
+                    edge = CRATE_PUSH_EDGE if actor["kind"] == "crate" else None
+                    sprite = ACTOR_SPRITE.get(actor["kind"], "TILE_FLOOR_PLATE")
+                    if sprite not in ART:
+                        sprite = "TILE_FLOOR_PLATE"
+                    img = self._photo(sprite, tile, edge)
+                    self._actor_refs.append(img)
+                    item = p.create_image(
+                        actor["x"] * tile + tile // 2,
+                        actor["y"] * tile + tile // 2,
+                        image=img,
+                        tags="act",
+                    )
                 self._hit[item] = actor
                 if actor is self.picked:
                     p.create_rectangle(

@@ -61,12 +61,12 @@ Annulla e ripeti valgono anche per le modifiche dentro una stanza. Mentre stai s
 
 Ogni zona è una griglia 8×8. Una stanza occupa una casella.
 
-- Clic al **centro** della casella: apre l'editor di quella stanza. Se la casella è vuota, la stanza viene creata.
+- Clic al **centro** della casella: apre l'editor di quella stanza. Se la casella è vuota, la stanza viene creata. Una zona tiene 18 stanze normali e, in più, una sola nascosta. Se le normali sono già 18 e la nascosta non c'è, il clic crea la nascosta. Se ci sono già le 18 normali e la nascosta, la zona è piena.
 - Clic sul **bordo** della casella: cambia la porta su quel lato. L'ordine è nessuna porta, chiusa, bloccata, aperta. La porta compare anche sulla stanza vicina.
 
 I colori delle porte sono gli stessi del gioco: **oro** chiusa, **rosso** bloccata, **verde** aperta.
 
-A destra si impostano nome della zona (al massimo 9 caratteri), seed, ponte, area e, con una stanza selezionata, il tipo: combattimento, partenza, chiave, boss, segreta. I disegni sotto sono punti di partenza, non la stanza finita: **Metti questo disegno** copia il disegno scelto dentro la stanza. **Elimina stanza** toglie la stanza dalla zona.
+A destra si impostano nome della zona (al massimo 9 caratteri), seed, ponte, area e, con una stanza selezionata, il tipo: combattimento, partenza, chiave, boss, segreta, nascosta. La nascosta è la stanza del passaggio segreto: una per zona, senza porte, e non conta fra le 18 stanze normali. Con 18 stanze normali già in zona, il tipo non si può togliere finché non se ne elimina una. I disegni sotto sono punti di partenza, non la stanza finita: **Metti questo disegno** copia il disegno scelto dentro la stanza. **Elimina stanza** toglie la stanza dalla zona.
 
 ## Modificare una stanza
 
@@ -92,7 +92,7 @@ Le **caselle** sono il pavimento e i muri: muro, cassa fissa, barile, rotaia, gr
 
 Gli enigmi da montare con questi pezzi stanno in `ENIGMI.md`, nella stessa cartella di questo file. Le regole da dare ai giocatori stanno in `REGOLE.md`, una cartella sopra: lì non ci sono le soluzioni.
 
-Gli **elementi** sono nemici, mine, la cassa da spingere e gli oggetti da raccogliere: medkit, scudo, munizioni, chiave, dati, armi.
+Gli **elementi** sono nemici, mine, la cassa da spingere e gli oggetti da raccogliere: medkit, scudo, munizioni, chiave, dati, armi. In più: il passaggio segreto, il pulsante, il passaggio fisso e il passaggio a tempo. Il passaggio segreto si mette su pavimento, su un barile, o sulla stessa casella di una cassa da spingere. Il pulsante si preme con X, stando sulla sua casella. Come montarli sta in `ENIGMI.md`.
 
 In una stanza ci stanno al massimo 8 nemici, 1 boss, 4 mine, 3 casse da spingere e 6 oggetti raccolti.
 

@@ -23,7 +23,7 @@
 #   o porta aperta
 # La porta va scritta uguale dall'altro lato.
 # Servono una stanza start, una key e una boss.
-# Al massimo 18 stanze per zona, al massimo 64 zone.
+# Al massimo 18 stanze normali per zona, piu' una nascosta, al massimo 64 zone.
 
 format 1
 zones 45

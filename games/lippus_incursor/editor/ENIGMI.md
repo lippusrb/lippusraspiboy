@@ -8,28 +8,25 @@ In una stanza ci stanno al massimo 3 casse da spingere, 16 barili, 2 rotaie, 4 m
 
 ## Tre casse sulle pedane
 
-È l'enigma del premio di zona. Il gioco sceglie una stanza di combattimento, la più vicina alla partenza (distanza almeno 1: di solito la seconda stanza). Quando tre casse coprono tre pedane, le casse spariscono e arriva il premio.
+Il premio lo decide la mappa. In ogni stanza dove ci sono tre pedane `+` in fila e tre casse da spingere, allineare le casse fa scattare il bonus. Le casse spariscono e arriva il premio. Vale per qualunque tipo di stanza, partenza compresa. Il gioco non sceglie lui la stanza e non piazza lui le casse.
 
-Il numero che conta è l'ordine della zona nel file, partendo da zero. La riga `deck` dell'editor è solo un'etichetta.
+Il numero che conta per il tipo di premio è l'ordine della zona nel file, partendo da zero. La riga `deck` dell'editor è solo un'etichetta.
 
 | Zona nel file | Premio |
 |---|---|
 | 1ª, 16ª, 31ª (indici 0, 15, 30) | l'arma della fascia: scatter, poi rail, poi minigun. Se l'arma c'è già, munizioni |
 | le altre | un medkit: 15 punti sotto la 8ª zona, 35 fino alla 23ª, 70 dalla 24ª |
-| dalla 17ª zona in poi | la stanza di combattimento sul percorso del boss, la più lontana dalla partenza, dà 60 secondi di invulnerabilità. Se è la stessa stanza del premio qui sopra, resta solo l'invulnerabilità |
+| dalla 17ª zona in poi | se le tre pedane e le tre casse stanno nella stanza di combattimento sul percorso del boss, la più lontana dalla partenza, il premio di quella stanza è 60 secondi di invulnerabilità, al posto del medkit o dell'arma |
 
 Fasce delle armi, sempre per indice di zona: 0–14 scatter, 15–29 rail, da 30 minigun.
 
-Come montarlo a mano, con il blocco `actors` acceso:
+Come montarlo, con il blocco `actors` acceso:
 
-1. Nella stanza del premio metti almeno tre pedane `+`.
-2. Metti tre casse da spingere, bordo oro, fuori da quelle pedane.
-3. Le mete sono le prime tre pedane in ordine di lettura: riga per riga, da sinistra a destra. Ogni meta vuole una cassa, non importa quale.
-4. Le pedane in più fermano una cassa che ci scivola sopra, ma non sono mete.
+1. Metti tre pedane `+` di fila, in orizzontale o in verticale. Una riga più lunga conta: le mete sono le prime tre di quella riga, letta da sinistra a destra o dall'alto in basso. Se ci sono più righe, vale la prima in orizzontale, riga per riga; se non c'è, la prima in verticale.
+2. Metti tre casse da spingere, bordo oro.
+3. Ogni meta vuole una cassa, non importa quale. Le pedane fuori da quelle tre fermano una cassa che ci scivola sopra, ma non sono mete.
 
-È già risolto se le tre casse nascono già su quelle tre pedane. Senza tre pedane l'enigma non scatta, anche se le casse sono tre.
-
-Senza il blocco `actors` il gioco, in quella stanza, piazza da solo tre casse spostate di una casella rispetto a tre pedane. Quella versione non nasce risolta.
+È già risolto se le tre casse nascono già su quelle tre pedane. Senza tre pedane in fila, o senza tre casse, l'enigma non scatta.
 
 ## Barili
 
@@ -54,9 +51,11 @@ Combinazioni, da lasciare da fare:
 
 ## Griglie e esplosioni
 
-La griglia `G` fulmina a intermittenza. Un'esplosione da 30 danni in su la spegne per circa cinque secondi. I barili (36) e le mine (30) ci riescono. La granata no: ne fa 18.
+La griglia `G` pulsa da sola, che ci sia o no un barile o una mina. Quando è accesa fa danno a chi ci sta sopra. Un barile o una mina vicini non la tengono spenta: servono solo se vuoi interromperla.
 
-Per l'enigma serve un tratto di griglia da attraversare e un barile, o una mina, che il giocatore possa far esplodere prima di passarci. Il passaggio resta chiuso finché non lo fa.
+Un'esplosione da 30 danni in su spegne tutte le griglie della stanza per circa cinque secondi, poi ripartono. I barili (36) e una mina fatta scattare (30) ci riescono. La granata no: ne fa 18.
+
+Per l'enigma del passaggio serve un tratto di griglia da attraversare e un barile, o una mina, che il giocatore possa far esplodere prima di passarci. Senza quell'esplosione la griglia continua a pulsare.
 
 ## La pressa
 
@@ -86,11 +85,30 @@ Nella stanza di tipo chiave, con «Solo questi, senza nemici a caso» acceso, la
 
 La porta non va lasciata `o` se il passaggio deve essere chiuso: aperta, l'enigma non esiste.
 
+## Passaggio segreto
+
+È un elemento, non una casella. In una stanza ce ne sta uno. La zona ha al massimo una stanza di tipo nascosta, oltre le 18 stanze normali: sta sulla griglia, ma senza porte. Il gioco non la collega al resto.
+
+L'ingresso sta in un'altra stanza, coperto da una cassa da spingere oppure da un barile. In gioco si vede solo la copertura. Spostare la cassa, o far esplodere il barile, scopre il passaggio. Camminarci sopra porta nella stanza nascosta. Lì il passaggio di ritorno è scoperto e riporta sulla stessa casella da cui si è entrati. Appena arrivati non si riparte: bisogna uscire dalla casella e ripassarci.
+
+La copertura già tolta non rinasce sopra il giocatore. Un barile esploso resta tolto anche dopo un salvataggio. La cassa, una volta usciti dalla stanza, non viene rimessa.
+
+## Pulsante e passaggio
+
+Sono un altro enigma, diversi dal passaggio segreto. In una stanza: un pulsante e un solo passaggio, fisso oppure a tempo.
+
+Il pulsante si preme con X, stando sulla sua casella. Camminarci sopra non basta.
+
+- Passaggio fisso: chiuso è un muro. Dopo la prima pressione resta aperto, anche uscendo dalla stanza e nei salvataggi.
+- Passaggio a tempo: la pressione lo apre per 15 secondi, poi si richiude e il pulsante va ripremuto. Se allo scadere ci sei ancora sopra, o c'è una cassa, aspetta che la casella si liberi e poi si chiude. Uscendo dalla stanza si richiude. Il tempo non resta nel salvataggio.
+
 ## Combinazioni
 
 Si possono incastrare. L'unica regola è che il primo gesto resti al giocatore.
 
-- Tre pedane e tre casse nella stanza del premio, casse lontane dalle prime tre pedane.
+- Tre pedane in fila e tre casse nella stessa stanza, casse lontane da quelle pedane.
+- Passaggio segreto sotto una cassa o un barile, con il ritorno nella stanza nascosta.
+- Pulsante e passaggio fisso, oppure pulsante e passaggio a tempo, per aprire un muro.
 - Catena di barili vuoti fino a un barile salute, scudo o munizioni.
 - Cassa davanti al barile che serve, da spostare per avere il tiro.
 - Barile vicino a una griglia da attraversare.
